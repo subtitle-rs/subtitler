@@ -653,6 +653,121 @@ pub async fn parse_url(url: &str) -> AnyResult<SubtitleFile> {
   parse_content(&content)
 }
 
+/// Section-preserving ASS/SSA document.
+///
+/// This additive view keeps every source line, including unknown sections,
+/// comments, attachments, and raw override tags, so ASS/SSA → document →
+/// ASS/SSA does not silently drop data that the common `Subtitle` model
+/// cannot represent. Use [`to_subtitle_file`](Self::to_subtitle_file) for
+/// the legacy normalized view.
+///
+/// Line endings are normalized to `\n`; all other source lines are kept as
+/// written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssDocument {
+  /// Lines before the first section header.
+  pub preamble: Vec<String>,
+  /// Sections in source order, with their raw body lines.
+  pub sections: Vec<AssSection>,
+}
+
+/// One raw `[Section]` in an [`AssDocument`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssSection {
+  pub name: String,
+  pub lines: Vec<String>,
+}
+
+impl AssDocument {
+  /// Split ASS/SSA source into preserved sections without normalizing body
+  /// content. Unknown bracket lines inside `[Fonts]` stay font payload (the
+  /// same libass-compatible rule the legacy parser uses).
+  pub fn parse(content: &str) -> Self {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+    let mut document = Self {
+      preamble: Vec::new(),
+      sections: Vec::new(),
+    };
+    let mut current: Option<AssSection> = None;
+
+    for line in normalized.lines() {
+      if let Some(name) = ass_section_heading(line) {
+        let in_fonts = current
+          .as_ref()
+          .is_some_and(|section| section.name.eq_ignore_ascii_case("fonts"));
+        if !in_fonts || known_section(&name.to_ascii_lowercase()).is_some() {
+          if let Some(section) = current.take() {
+            document.sections.push(section);
+          }
+          current = Some(AssSection {
+            name,
+            lines: Vec::new(),
+          });
+          continue;
+        }
+      }
+
+      if let Some(section) = current.as_mut() {
+        section.lines.push(line.to_string());
+      } else {
+        document.preamble.push(line.to_string());
+      }
+    }
+
+    if let Some(section) = current {
+      document.sections.push(section);
+    }
+    document
+  }
+
+  /// Find the first section with the given name (case-insensitive).
+  pub fn section(&self, name: &str) -> Option<&AssSection> {
+    self
+      .sections
+      .iter()
+      .find(|section| section.name.eq_ignore_ascii_case(name))
+  }
+
+  /// Find the first section with the given name for in-place editing.
+  pub fn section_mut(&mut self, name: &str) -> Option<&mut AssSection> {
+    self
+      .sections
+      .iter_mut()
+      .find(|section| section.name.eq_ignore_ascii_case(name))
+  }
+
+  /// Return the common parsed view. Fields unsupported by `SubtitleFile` stay
+  /// available through this document's raw sections.
+  pub fn to_subtitle_file(&self) -> AnyResult<SubtitleFile> {
+    parse_content(&self.to_string())
+  }
+}
+
+fn ass_section_heading(line: &str) -> Option<String> {
+  let trimmed = line.trim();
+  if trimmed.len() >= 3 && trimmed.starts_with('[') && trimmed.ends_with(']') {
+    Some(trimmed[1..trimmed.len() - 1].to_string())
+  } else {
+    None
+  }
+}
+
+impl std::fmt::Display for AssDocument {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    for line in &self.preamble {
+      writeln!(f, "{line}")?;
+    }
+    for section in &self.sections {
+      writeln!(f, "[{}]", section.name)?;
+      for line in &section.lines {
+        writeln!(f, "{line}")?;
+      }
+    }
+    Ok(())
+  }
+}
+
 #[derive(PartialEq)]
 enum Section {
   None,
@@ -1530,5 +1645,47 @@ mod karaoke_tests {
   fn non_karaoke_parts_have_no_timing() {
     let parts = parse_ass_tags("{\\b1}bold text");
     assert!(parts[0].karaoke.is_none());
+  }
+}
+
+#[cfg(test)]
+mod document_tests {
+  use super::*;
+  use crate::model::SubtitleFormat;
+
+  const SAMPLE: &str = "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 0 10 10 0 10\nComment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,keep me\n\n[Aegisub Project Garbage]\nScroll Position: 0\n\n[Fonts]\nfontname: weird.ttf\n[not a section]\n!\"#\n";
+
+  #[test]
+  fn document_round_trip_keeps_unknown_sections_and_font_payload() {
+    let document = AssDocument::parse(SAMPLE);
+    assert_eq!(document.to_string(), SAMPLE);
+    assert!(document.section("aegisub project garbage").is_some());
+    assert!(
+      document
+        .section("fonts")
+        .unwrap()
+        .lines
+        .iter()
+        .any(|line| line == "[not a section]")
+    );
+  }
+
+  #[test]
+  fn document_maps_to_legacy_parsed_view() {
+    let document = AssDocument::parse(SAMPLE);
+    let file = document.to_subtitle_file().unwrap();
+    assert_eq!(file.subtitles().len(), 2);
+    assert!(file.subtitles().iter().any(|subtitle| subtitle.is_comment));
+  }
+
+  #[test]
+  fn document_supports_in_place_section_edits() {
+    let mut document = AssDocument::parse(SAMPLE);
+    document
+      .section_mut("Script Info")
+      .unwrap()
+      .lines
+      .push("Title: edited".to_string());
+    assert!(document.to_string().contains("Title: edited"));
   }
 }

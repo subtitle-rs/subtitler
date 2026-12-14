@@ -272,6 +272,11 @@ for the visible text.
 | `to_string(info, styles, subtitles, fonts)` | Format as ASS string (`fonts`: embedded `[Fonts]` entries, pass `&[]` for none) |
 | `detect_format(data)` | Detect if data is ASS/SSA |
 
+For ASS/SSA → ASS/SSA workflows that must keep unknown sections, raw
+override tags, comments, or attachments, use `AssDocument::parse`. The
+document preserves all source lines; use `section` / `section_mut` for
+targeted raw edits and `to_subtitle_file` for the legacy normalized view.
+
 ### MicroDVD Module (`subtitler::microdvd`)
 
 | Function | Description |

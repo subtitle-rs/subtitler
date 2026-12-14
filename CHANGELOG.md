@@ -20,6 +20,12 @@ adheres to [Semantic Versioning](https://semver.org/).
   `VttCueText` tree that preserves class names, language and voice
   annotations, ruby text, cue timestamps, and entities. It can serialize
   back with `to_vtt_string` or flatten with `to_plain_text`.
+- **Section-preserving ASS/SSA documents**: `ass::AssDocument::parse`
+  keeps all source sections and lines, including unknown sections,
+  comments, attachments, and raw override tags, so ASS/SSA → document →
+  ASS/SSA does not drop data outside the common `Subtitle` model.
+  `section`/`section_mut` plus `Display` support raw edits;
+  `to_subtitle_file` returns the legacy parsed view.
 
 ### Changed
 
