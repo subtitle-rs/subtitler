@@ -10,7 +10,7 @@
 - 时间戳统一用**毫秒 (`u64`)**，不是秒。
 - `src/lib.rs` = 库根，`src/main.rs` = CLI 二进制。
 - 当前 MSRV: **1.86**（Edition 2024）。
-- 路线图见 `docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md`。
+- 路线图见 `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md`（Approved；v2.11–2.13 历史见 2026-10-31 / 2026-07-18 spec）。
 
 ---
 
@@ -21,7 +21,7 @@
 | 1 | **本文（AGENTS.md）** | 每次开始工作前 |
 | 2 | `docs/CODE_WIKI.md` | 需要理解架构 / API 全貌时（每版本同步，见 §6.7） |
 | 3 | `CHANGELOG.md` | 需要知道某版本做了什么 / 写新 changelog 时 |
-| 4 | `docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md` | 决定下一个版本做什么时 |
+| 4 | `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md` + 当前版本的 plan | 决定下一个版本做什么时 |
 | 5 | `MIGRATION.md` | 涉及跨版本 API 变更时 |
 
 ---
@@ -466,9 +466,9 @@ cargo build --examples
 
 ---
 
-## 8. 路线图进度（2026-07-18 更新）
+## 8. 路线图进度（2026-12-15 更新）
 
-按 `docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md`：
+下表保留 2.0.1–2.13.0 历史；下一程按 `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md`（Approved）：
 
 | 版本 | 状态 | 范围 |
 |------|------|------|
@@ -488,7 +488,7 @@ cargo build --examples
 | **2.12.0** | ✅ | 智能时序：锚点对轴（分段仿射 DP）+ sync CLI + \k 卡拉OK/LRC 词级 + stretch/snap/split_overlong。18 新测试，总 519 |
 | **2.13.0** | ✅ | 广播深格式（部分）：IMSC 1.1 校验（validate --imsc）+ EBU-TT-D 只读；MCC 推迟（708 VANC 深度，spec §2.13 有调研笔记）。9 新测试，总 528 |
 
-**当前版本**：`2.13.0`（见 `Cargo.toml`）。**下一程（2026-10-31 规划）**：v2.11 还债 → v2.12 智能时序 → v2.13 广播深格式 → v3.0 生态与架构（workspace 拆分 + zero-copy + PyO3/napi/C-FFI 绑定）。见 `docs/superpowers/specs/2026-10-31-v3-ambition-roadmap-design.md`，取代 07-18 spec 的 3.0/3.1 章节。
+**当前版本**：`2.13.0`（见 `Cargo.toml`）。**下一程（2026-12-15 规划，Approved）**：v2.14 规范深度与证据（TTML/VTT/ASS 深度 + WPT/IMSC 子集）→ v2.15 可信转换与 QC → v2.16 广播文本与 profile → v3.0 平台与分发（workspace + 绑定；zero-copy 后移 3.1）。见 `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md`；v2.14 实施计划见 `docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md`。2026-10-31 spec 仅保留 2.11–2.13 历史记录。
 
 **历史 commit 可参考**（开发范例）：
 - `019a423` AGENTS.md 手册化（文档型 commit 范例）
@@ -504,8 +504,9 @@ cargo build --examples
 - 仓库: https://github.com/subtitle-rs/subtitler
 - crates.io: https://crates.io/crates/subtitler
 - docs.rs: https://docs.rs/subtitler
-- 路线图 spec（现行）: `docs/superpowers/specs/2026-10-31-v3-ambition-roadmap-design.md`
-- 路线图 spec（前作，已归档）: `docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md`
+- 路线图 spec（现行，Approved）: `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md`
+- 路线图 spec（历史）: `docs/superpowers/specs/2026-10-31-v3-ambition-roadmap-design.md`、`docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md`
+- v2.14 实施计划（Approved）: `docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md`
 - 2.1 spec: `docs/superpowers/specs/2026-07-18-2.1-correctness-debt-design.md`
 - 2.1 plan: `docs/superpowers/plans/2026-07-18-v2.1-correctness-debt.md`
 - 当前版本: `2.13.0`（见 `Cargo.toml`）

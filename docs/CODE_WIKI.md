@@ -1045,7 +1045,9 @@ cargo build --examples                       # 示例仍工作
 
 ## 16. 路线图
 
-完整 spec: [docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md)。
+现行路线图（Approved）: [docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md)。
+v2.14 实施计划: [docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md)。
+历史 spec: [2026-10-31 v3 ambition](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-10-31-v3-ambition-roadmap-design.md)、[2026-07-18 post-2.0](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md)。
 gap analysis: [docs/subtitler-vs-editingtools-gap-analysis.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/subtitler-vs-editingtools-gap-analysis.md)。
 
 | 版本 | 状态 | 范围 |
@@ -1062,7 +1064,7 @@ gap analysis: [docs/subtitler-vs-editingtools-gap-analysis.md](file:///Users/man
 | **2.8.0** | ✅ 已发布 | Shot-change 规则：shotlist EDL 解析 + apply_shot_changes 守卫帧 trim + PipelineOp/CLI。9 新测试，总 417 |
 | **2.9.0** | ✅ 已发布 | 社区 PR 收编（localcc，#2/#3/#4 → PR #5/#6/#7）：ASS `[Fonts]` 嵌入字体（uuencode 与 Aegisub/libass 逐字节对拍验证）+ StyleProps/TTML `<styling>` + CuePosition/`\pos`/`\an`/TTML layout + VTT 实体转义 + `[Fonts]` 白名单解析 + write_stream 管线一致性 + region id 防碰撞。71 新测试，总 488 |
 
-**下一程：v2.12 智能时序 → v2.13 广播深格式 → v3.0 生态与架构。见 `docs/superpowers/specs/2026-10-31-v3-ambition-roadmap-design.md`。**
+**下一程（2026-12-15，Approved）：v2.14 规范深度与证据 → v2.15 可信转换与 QC → v2.16 广播文本与 profile → v3.0 平台与分发；zero-copy 后移 v3.1。见 `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md`，v2.14 计划见 `docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md`。2026-10-31 spec 仅保留 2.11–2.13 历史。**
 
 ---
 
@@ -1158,7 +1160,8 @@ SRT/VTT/ASS 解析时会:
 - [CHANGELOG.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/CHANGELOG.md) — 版本历史（newest-first）
 - [MIGRATION.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/MIGRATION.md) — 跨版本升级指南（含 2.0→2.1 行为变更）
 - [AGENTS.md](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/AGENTS.md) — ★ 开发手册（14 条踩坑 + 发布 runbook + 路线图进度）
-- [路线图 spec](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md)
+- [现行路线图 spec](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md)
+- [v2.14 实施计划](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md)
 - [2.1 spec](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/docs/superpowers/specs/2026-07-18-2.1-correctness-debt-design.md)
 - [crates.io: subtitler](https://crates.io/crates/subtitler)
 - [docs.rs: subtitler](https://docs.rs/subtitler)
