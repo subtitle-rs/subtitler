@@ -8,6 +8,19 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- TBD — next batch items live on feature branches until merged.
+
+### Changed
+
+- TBD.
+
+## [2.14.0] - 2026-12-15
+
+> Theme: 规范深度与证据（v2.14 of the [post-2.13 roadmap](docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md)）。
+> Depth and evidence for existing WebVTT / TTML-family / ASS-SSA support; no new formats.
+
+### Added
+
 - **Lossless-preserving WebVTT document API**: `vtt::parse_document` and
   `vtt::to_string_document` keep `STYLE` / `REGION` / `NOTE` blocks and
   arbitrary cue identifiers through a VTT → document → VTT round trip
@@ -34,6 +47,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **More IMSC 1.1 Text static checks**: `validate --imsc` now also flags
   `tts:origin` + `tts:position` together, tick-metric time expressions
   without `ttp:tickRate`, and regions without `tts:extent`.
+- **TTML head metadata preservation**: `ttml::TtmlDocument::parse` retains
+  `<metadata>` blocks (for example `ttm:agent` definitions) and writes
+  them back into the generated `<head>`. Style and layout elements remain
+  canonicalized from parsed cue properties rather than copied byte-for-byte.
 - **Conformance fixture harness**: `tests/conformance/` contains a small
   provenance-tracked WPT WebVTT fixture set (BSD-3-Clause, source and
   revisions recorded), and CI now runs `cargo test --test conformance`.

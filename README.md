@@ -136,7 +136,7 @@ you don't need:
 
 ```toml
 [dependencies]
-subtitler = { version = "2.0", default-features = false, features = ["srt", "vtt"] }
+subtitler = { version = "2.14", default-features = false, features = ["srt", "vtt"] }
 ```
 
 The default features include the `cli` feature so `cargo install subtitler`

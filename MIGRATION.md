@@ -1,5 +1,38 @@
 # Migration Guide
 
+## 2.13 → 2.14
+
+### Breaking
+
+- None. This release adds new document-level APIs; no existing enum variants
+  or struct fields were added or removed.
+
+### Additions (non-breaking)
+
+- **WebVTT document API**: `vtt::VttDocument`, `VttBlock`, `VttCue`,
+  `vtt::parse_document`, `vtt::to_string_document` preserve STYLE/REGION/NOTE
+  blocks and arbitrary cue identifiers. `VttCue::text_tree()` exposes a
+  structured cue-text tree (`VttCueText`, class/voice/lang/ruby nodes).
+- **ASS/SSA document API**: `ass::AssDocument` and `AssSection` preserve all
+  sections and source lines; use `section`/`section_mut` for raw edits and
+  `to_subtitle_file()` for the legacy view.
+- **TTML document API**: `ttml::TtmlDocument` preserves root attributes and
+  head `<metadata>`; `language()`/`profile()` expose common metadata values.
+- More IMSC 1.1 Text static checks in `validate --imsc`.
+- `tests/conformance/` adds a small WPT-derived WebVTT fixture set and CI job.
+
+### Behavior changes
+
+- `itt::to_string` now writes the IMSC1 profile declaration; `dfxp::to_string`
+  writes DFXP namespaces. Serialized iTT/DFXP round trips now detect as their
+  original format instead of plain TTML.
+- The legacy WebVTT parsers now skip `STYLE`/`REGION` blocks instead of
+  treating them as cue text. A line like `-->` or `foo-->` that is not a
+  valid timing line is treated as a cue identifier rather than a hard error;
+  document-mode identifiers keep leading/trailing whitespace.
+- `dfxp` and `itt` features now imply `ttml`, so enabling either alone builds
+  the required parser/serializer.
+
 ## 2.12 → 2.13
 
 ### Breaking (enum additions)
