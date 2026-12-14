@@ -7,12 +7,14 @@
 //!
 //! Parsing and serialization delegate to the TTML module — the IMSC1
 //! structure is a superset of what the TTML parser extracts (timings and
-//! text). Note that `to_string` emits a base TTML document without the
-//! IMSC1 profile attribute; strict Apple delivery validation is future
-//! work.
+//! text). The writer declares the IMSC1 profile so an iTT document can be
+//! identified after a parse/serialize round trip.
 
 use crate::model::{Format, Subtitle, SubtitleFile};
 use crate::types::AnyResult;
+
+/// The profile designator used by iTT / IMSC1 documents.
+pub const ITT_PROFILE: &str = "http://www.w3.org/ns/ttml/profile/imsc1";
 
 /// Detect iTT by the IMSC1 profile designator.
 ///
@@ -56,9 +58,9 @@ pub async fn parse_url(url: &str) -> AnyResult<SubtitleFile> {
   parse_content(&text)
 }
 
-/// Serialize subtitles to iTT format — delegates to the TTML serializer.
+/// Serialize subtitles to iTT format, declaring the IMSC1 profile.
 pub fn to_string(subtitles: &[Subtitle], header: Option<&str>) -> String {
-  crate::ttml::to_string(subtitles, header)
+  crate::ttml::to_string_with_profile(subtitles, header, Some(ITT_PROFILE))
 }
 
 /// Write subtitles to a file in iTT format.
@@ -130,5 +132,32 @@ mod tests {
     assert_eq!(subs[0].end, 3_500);
     let out = to_string(subs, None);
     assert!(out.contains("Hello iTT"));
+  }
+
+  #[cfg(feature = "itt")]
+  #[test]
+  fn test_itt_writer_declares_imsc1_profile() {
+    let subs = vec![Subtitle::new(1_000, 3_500, "Hello iTT")];
+    let out = to_string(&subs, None);
+    assert!(
+      out.contains("xmlns:ttp=\"http://www.w3.org/ns/ttml#parameter\""),
+      "iTT output must declare the ttp namespace: {out}"
+    );
+    assert!(
+      out.contains("ttp:profile=\"http://www.w3.org/ns/ttml/profile/imsc1\""),
+      "iTT output must declare the IMSC1 profile: {out}"
+    );
+  }
+
+  #[cfg(feature = "itt")]
+  #[test]
+  fn test_itt_writer_output_round_trips_to_itt() {
+    let subs = vec![Subtitle::new(1_000, 3_500, "Hello iTT")];
+    let out = to_string(&subs, None);
+    assert_eq!(crate::detect_format(out.as_bytes()), Some(Format::Itt));
+    let reparsed = parse_content(&out).unwrap();
+    assert_eq!(reparsed.format(), Format::Itt);
+    assert_eq!(reparsed.subtitles()[0].text, "Hello iTT");
+    assert_eq!(reparsed.subtitles()[0].start, 1_000);
   }
 }

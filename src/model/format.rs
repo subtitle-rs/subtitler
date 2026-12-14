@@ -281,6 +281,7 @@ impl SubtitleFormat for SubtitleFile {
       Format::Ttml => {
         let header = match self {
           SubtitleFile::Ttml { header, .. } => header.as_deref(),
+          #[allow(unreachable_patterns)]
           _ => None,
         };
         crate::ttml::to_string(subs, header)

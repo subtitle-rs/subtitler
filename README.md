@@ -243,10 +243,18 @@ pub enum SubtitleFile {
 | `parse_bytes(data)` | Parse VTT from bytes |
 | `parse_content(content)` | Parse VTT from string |
 | `parse_content_full(content)` | Parse VTT returning header + subtitles |
+| `parse_document(content)` | Parse into a `VttDocument` preserving STYLE/REGION/NOTE blocks and cue identifiers |
 | `parse_url(url)` | Parse VTT from HTTP URL (requires `http` feature) |
 | `generate(subtitles, path)` | Write VTT to file |
 | `to_string(subtitles, header)` | Format subtitles as VTT string |
+| `to_string_document(&document)` | Serialize a `VttDocument` back to VTT |
 | `detect_format(data)` | Detect if data is VTT |
+
+For VTT → VTT workflows that must keep block-level metadata and
+non-numeric cue identifiers, use `parse_document` / `to_string_document`.
+The traditional `parse_content` route still exposes the common
+`SubtitleFile` header + cues view; a document can be converted through
+`VttDocument::to_subtitle_file`.
 
 ### ASS Module (`subtitler::ass`)
 

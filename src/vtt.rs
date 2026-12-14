@@ -5,6 +5,7 @@ use crate::utils::{format_timestamp, parse_timestamps};
 use regex::Regex;
 #[cfg(feature = "http")]
 use reqwest;
+use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -119,6 +120,226 @@ fn extract_text_parts(text: &str) -> (String, SmallVec<[TextPart; 4]>) {
   (plain, parts)
 }
 
+/// A lossless-preserving WebVTT document.
+///
+/// The legacy [`SubtitleFile::Vtt`] view stores only an optional header and
+/// parsed cues. This document-level view additionally keeps non-cue blocks
+/// (`STYLE`, `REGION`, `NOTE`) and arbitrary cue identifiers so a
+/// VTT → `VttDocument` → VTT round trip does not silently drop them.
+///
+/// Cue text is kept as the original VTT payload here. Use
+/// [`VttCue::to_subtitle`] to get the same best-effort styled view as the
+/// legacy parser.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct VttDocument {
+  /// The first block, including the `WEBVTT` signature and any header lines.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub header: Option<String>,
+  /// Raw non-cue blocks in source order.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub blocks: Vec<VttBlock>,
+  /// Cues in source order.
+  #[serde(default)]
+  pub cues: Vec<VttCue>,
+}
+
+/// A raw WebVTT non-cue block.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub enum VttBlock {
+  Style(String),
+  Region(String),
+  Note(String),
+}
+
+impl VttBlock {
+  pub fn raw(&self) -> &str {
+    match self {
+      Self::Style(raw) | Self::Region(raw) | Self::Note(raw) => raw,
+    }
+  }
+}
+
+/// A WebVTT cue with its identifier and original payload text retained.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct VttCue {
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub start: u64,
+  pub end: u64,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub settings: Option<String>,
+  /// Original VTT cue payload (entities and tags are not decoded here).
+  pub text: String,
+}
+
+impl VttCue {
+  /// Convert to the common [`Subtitle`] view using the legacy best-effort
+  /// text-part extraction. Unknown/advanced VTT constructs stay in `text`
+  /// and this conversion does not claim to preserve them.
+  pub fn to_subtitle(&self) -> Subtitle {
+    let mut subtitle = Subtitle::new(self.start, self.end, &self.text);
+    subtitle.index = self.id.as_deref().and_then(|id| id.parse().ok());
+    subtitle.settings = self.settings.clone();
+    let (plain, parts) = extract_text_parts(&self.text);
+    subtitle.text = plain;
+    subtitle.text_parts = parts;
+    subtitle
+  }
+}
+
+impl VttDocument {
+  /// Return the common header + cues view used by the legacy API.
+  pub fn to_subtitle_file(&self) -> SubtitleFile {
+    SubtitleFile::Vtt {
+      header: self.header.clone(),
+      subtitles: self.cues.iter().map(VttCue::to_subtitle).collect(),
+    }
+  }
+}
+
+fn is_vtt_block_keyword(line: &str, keyword: &str) -> bool {
+  line == keyword
+    || line
+      .strip_prefix(keyword)
+      .is_some_and(|rest| rest.starts_with(' ') || rest.starts_with('\t'))
+}
+
+/// Parse a WebVTT document while retaining STYLE/REGION/NOTE blocks and
+/// arbitrary cue identifiers. This is an additive entry point; the legacy
+/// [`parse_content`] API keeps its previous behaviour.
+pub fn parse_document(content: &str) -> AnyResult<VttDocument> {
+  let content = content.strip_prefix('\u{FEFF}').unwrap_or(content);
+  let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+  let raw_blocks: Vec<&str> = normalized
+    .split("\n\n")
+    .map(|block| block.trim_matches('\n'))
+    .filter(|block| !block.trim().is_empty())
+    .collect();
+
+  let Some((first, rest)) = raw_blocks.split_first() else {
+    return Err(
+      SubtitleError::InvalidFormat {
+        format: Format::Vtt,
+        reason: "missing WEBVTT header".to_string(),
+      }
+      .into(),
+    );
+  };
+  if !first.trim_start().starts_with("WEBVTT") {
+    return Err(
+      SubtitleError::InvalidFormat {
+        format: Format::Vtt,
+        reason: "missing WEBVTT header".to_string(),
+      }
+      .into(),
+    );
+  }
+
+  let mut document = VttDocument {
+    header: Some((*first).to_string()),
+    blocks: Vec::new(),
+    cues: Vec::new(),
+  };
+
+  for raw in rest {
+    let mut lines = raw.lines();
+    let Some(first_line) = lines.next() else {
+      continue;
+    };
+    let first_line = first_line.trim_end();
+
+    if is_vtt_block_keyword(first_line, "STYLE") {
+      document.blocks.push(VttBlock::Style((*raw).to_string()));
+      continue;
+    }
+    if is_vtt_block_keyword(first_line, "REGION") {
+      document.blocks.push(VttBlock::Region((*raw).to_string()));
+      continue;
+    }
+    if is_vtt_block_keyword(first_line, "NOTE") {
+      document.blocks.push(VttBlock::Note((*raw).to_string()));
+      continue;
+    }
+
+    let (id, timing_line, text_lines): (Option<&str>, &str, Vec<&str>) =
+      if first_line.contains("-->") {
+        (None, first_line, lines.collect())
+      } else {
+        let Some(timing_line) = lines.next() else {
+          return Err(
+            SubtitleError::UnexpectedLine {
+              format: Format::Vtt,
+              row: 0,
+              expected: "timestamp",
+              got: raw.to_string(),
+            }
+            .into(),
+          );
+        };
+        if !timing_line.contains("-->") {
+          return Err(
+            SubtitleError::UnexpectedLine {
+              format: Format::Vtt,
+              row: 0,
+              expected: "timestamp",
+              got: timing_line.to_string(),
+            }
+            .into(),
+          );
+        }
+        (Some(first_line), timing_line.trim_end(), lines.collect())
+      };
+
+    let timestamp = parse_timestamps(timing_line.trim(), Format::Vtt)?;
+    document.cues.push(VttCue {
+      id: id.map(ToString::to_string),
+      start: timestamp.start,
+      end: timestamp.end,
+      settings: timestamp.settings,
+      text: text_lines.join("\n"),
+    });
+  }
+
+  Ok(document)
+}
+
+/// Serialize a [`VttDocument`] back to WebVTT text, preserving its blocks,
+/// identifiers, original cue settings, and payload text.
+pub fn to_string_document(document: &VttDocument) -> String {
+  let mut parts: Vec<String> = Vec::with_capacity(document.blocks.len() + document.cues.len() + 1);
+  parts.push(
+    document
+      .header
+      .clone()
+      .unwrap_or_else(|| "WEBVTT".to_string()),
+  );
+  parts.extend(document.blocks.iter().map(|block| block.raw().to_string()));
+  for cue in &document.cues {
+    let mut cue_text = String::new();
+    if let Some(id) = &cue.id {
+      cue_text.push_str(id);
+      cue_text.push('\n');
+    }
+    cue_text.push_str(&format!(
+      "{} --> {}",
+      format_timestamp(cue.start, "WebVTT"),
+      format_timestamp(cue.end, "WebVTT")
+    ));
+    if let Some(settings) = &cue.settings {
+      cue_text.push(' ');
+      cue_text.push_str(settings);
+    }
+    cue_text.push('\n');
+    cue_text.push_str(&cue.text);
+    parts.push(cue_text);
+  }
+  let mut output = parts.join("\n\n");
+  if !output.ends_with('\n') {
+    output.push('\n');
+  }
+  output
+}
+
 fn parse(content: &str) -> Result<(Option<String>, Vec<Subtitle>), SubtitleError> {
   let estimated_subs = (content.len() / 200).max(16);
   let mut subtitles: Vec<Subtitle> = Vec::with_capacity(estimated_subs);
@@ -158,7 +379,10 @@ fn parse(content: &str) -> Result<(Option<String>, Vec<Subtitle>), SubtitleError
       }
       Phase::Cue => {
         if trimmed.starts_with("WEBVTT") {
-        } else if trimmed.starts_with("NOTE") {
+        } else if trimmed.starts_with("NOTE")
+          || is_vtt_block_keyword(trimmed, "STYLE")
+          || is_vtt_block_keyword(trimmed, "REGION")
+        {
           phase = Phase::VttComment;
         } else if trimmed.contains("-->") {
           let timestamp = parse_timestamps(trimmed, Format::Vtt)?;
@@ -412,7 +636,10 @@ impl<'a> Iterator for VttStream<'a> {
         Phase::Cue => {
           if trimmed.starts_with("WEBVTT") {
             self.phase = Phase::Cue;
-          } else if trimmed.starts_with("NOTE") {
+          } else if trimmed.starts_with("NOTE")
+            || is_vtt_block_keyword(trimmed, "STYLE")
+            || is_vtt_block_keyword(trimmed, "REGION")
+          {
             self.phase = Phase::VttComment;
             self.in_note = true;
           } else if trimmed.contains("-->") {
@@ -534,6 +761,59 @@ mod tests {
     assert_eq!(result.subtitles().len(), 1);
     assert_eq!(result.subtitles()[0].text, "No cue id");
     assert_eq!(result.subtitles()[0].index, None);
+  }
+
+  #[test]
+  fn test_parse_document_preserves_blocks_and_identifiers() {
+    let content = "WEBVTT - test\nKind: captions\n\nSTYLE\n::cue { color: lime }\n\nREGION\nid:r1\nwidth:40%\n\nNOTE keep me\n\nintro-1\n00:00:01.000 --> 00:00:03.500 line:0 position:20% align:start\n<v Alice>Hello &amp; <b>bye</b></v>\n";
+    let document = parse_document(content).unwrap();
+    assert_eq!(document.blocks.len(), 3);
+    assert!(matches!(&document.blocks[0], VttBlock::Style(raw) if raw.contains("::cue")));
+    assert!(matches!(&document.blocks[1], VttBlock::Region(raw) if raw.contains("id:r1")));
+    assert!(matches!(&document.blocks[2], VttBlock::Note(raw) if raw.contains("keep me")));
+    assert_eq!(document.cues.len(), 1);
+    assert_eq!(document.cues[0].id.as_deref(), Some("intro-1"));
+    assert_eq!(
+      document.cues[0].settings.as_deref(),
+      Some("line:0 position:20% align:start")
+    );
+    assert_eq!(document.cues[0].text, "<v Alice>Hello &amp; <b>bye</b></v>");
+    assert_eq!(to_string_document(&document), content);
+  }
+
+  #[test]
+  fn test_legacy_parser_skips_style_and_region_blocks() {
+    let content = "WEBVTT\n\nSTYLE\n::cue { color: lime }\n\nREGION\nid:r1\nwidth:40%\n\n00:00:01.000 --> 00:00:02.000\nHello\n";
+    let file = parse_content(content).unwrap();
+    assert_eq!(file.subtitles().len(), 1);
+    assert_eq!(file.subtitles()[0].text, "Hello");
+  }
+
+  #[test]
+  fn test_parse_document_round_trip_normalizes_crlf() {
+    let content =
+      "WEBVTT\r\n\r\nNOTE hi\r\n\r\ncue-7\r\n00:00:01.000 --> 00:00:02.000\r\nOne\r\nTwo\r\n";
+    let document = parse_document(content).unwrap();
+    let round_tripped = to_string_document(&document);
+    assert!(round_tripped.contains("NOTE hi\n\ncue-7\n"));
+    assert_eq!(parse_document(&round_tripped).unwrap(), document);
+  }
+
+  #[test]
+  fn test_document_cue_converts_to_legacy_subtitle_view() {
+    let document =
+      parse_document("WEBVTT\n\n42\n00:00:01.000 --> 00:00:02.000\n<v Alice>Hi</v>\n").unwrap();
+    let file = document.to_subtitle_file();
+    let subtitle = &file.subtitles()[0];
+    assert_eq!(subtitle.index, Some(42));
+    assert_eq!(subtitle.text, "Hi");
+    assert_eq!(subtitle.text_parts[0].voice.as_deref(), Some("Alice"));
+  }
+
+  #[test]
+  fn test_parse_document_rejects_missing_header() {
+    let error = parse_document("00:00:01.000 --> 00:00:02.000\nHi\n").unwrap_err();
+    assert!(error.to_string().contains("missing WEBVTT header"));
   }
 
   #[test]

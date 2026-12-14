@@ -8,7 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- TBD — next batch items live on feature branches until merged.
+- **Lossless-preserving WebVTT document API**: `vtt::parse_document` and
+  `vtt::to_string_document` keep `STYLE` / `REGION` / `NOTE` blocks and
+  arbitrary cue identifiers through a VTT → document → VTT round trip
+  (`vtt::VttDocument`, `VttBlock`, `VttCue`). The legacy header + cues API
+  remains available and unchanged.
+- **WebVTT document conversions**: `VttCue::to_subtitle` and
+  `VttDocument::to_subtitle_file` provide the legacy best-effort styled
+  view without dropping the source blocks from the document.
 
 ### Changed
 
@@ -17,6 +24,18 @@ adheres to [Semantic Versioning](https://semver.org/).
   migrated to its string-based API) and `criterion` 0.7 → 0.8.2; MSRV raised
   to Rust 1.86, required by both. `encoding_rs` and `proptest` remain on the
   newest Rust 1.86-compatible releases (their latest requires Rust 1.88).
+
+### Fixed
+
+- **iTT writer now declares the IMSC1 profile**: `itt::to_string` emits
+  `xmlns:ttp` and `ttp:profile="http://www.w3.org/ns/ttml/profile/imsc1"`,
+  so written iTT is detected as iTT after a parse/serialize round trip.
+- **DFXP writer emits DFXP namespaces**: `dfxp::to_string` now writes the
+  DFXP 1.0 root and styling namespaces instead of the generic TTML ones,
+  so its output is detected as DFXP after a round trip.
+- **Legacy WebVTT parsers skip STYLE/REGION blocks**: the eager and
+  streaming parsers no longer treat a `STYLE` or `REGION` line as a cue
+  identifier and fail on its following lines.
 
 ## [2.13.0] - 2026-10-31
 

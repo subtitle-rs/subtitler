@@ -53,9 +53,14 @@ pub async fn parse_url(url: &str) -> AnyResult<SubtitleFile> {
   parse_content(&text)
 }
 
-/// Serialize subtitles to DFXP format — delegates to TTML serializer.
+/// Serialize subtitles to DFXP 1.0, with the DFXP root and styling namespaces.
 pub fn to_string(subtitles: &[Subtitle], header: Option<&str>) -> String {
-  crate::ttml::to_string(subtitles, header)
+  crate::ttml::to_string_with_namespace(
+    subtitles,
+    header,
+    "http://www.w3.org/2006/10/ttaf1",
+    "http://www.w3.org/2006/10/ttaf1#styling",
+  )
 }
 
 /// Write subtitles to a file in DFXP format.
@@ -129,5 +134,16 @@ mod tests {
     assert_eq!(file.subtitles()[0].text, "Hello DFXP");
     let out = to_string(file.subtitles(), None);
     assert!(!out.is_empty());
+  }
+
+  #[cfg(feature = "dfxp")]
+  #[test]
+  fn test_dfxp_writer_declares_dfxp_namespace() {
+    let subs = vec![Subtitle::new(1_000, 3_500, "Hello DFXP")];
+    let out = to_string(&subs, None);
+    assert!(out.contains("xmlns=\"http://www.w3.org/2006/10/ttaf1\""));
+    assert!(out.contains("xmlns:tts=\"http://www.w3.org/2006/10/ttaf1#styling\""));
+    assert_eq!(detect_format(out.as_bytes()), Some(Format::Dfxp));
+    assert_eq!(parse_content(&out).unwrap().format(), Format::Dfxp);
   }
 }

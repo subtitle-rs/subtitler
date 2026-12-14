@@ -832,15 +832,62 @@ fn deoverlap_positioned(subs: &mut [Subtitle]) {
 
 /// Serialize subtitles to TTML format.
 pub fn to_string(subtitles: &[Subtitle], header: Option<&str>) -> String {
+  to_string_with_profile(subtitles, header, None)
+}
+
+/// Serialize subtitles to TTML, optionally declaring a specific TTML profile.
+///
+/// Shared by the generic TTML writer and the iTT profile writer so both keep
+/// the same document structure, escaping, styling, and region emission.
+#[allow(dead_code)] // only called when the itt feature is enabled
+pub(crate) fn to_string_with_profile(
+  subtitles: &[Subtitle],
+  header: Option<&str>,
+  profile: Option<&str>,
+) -> String {
+  to_string_with_namespace_and_profile(
+    subtitles,
+    header,
+    "http://www.w3.org/ns/ttml",
+    "http://www.w3.org/ns/ttml#styling",
+    profile,
+  )
+}
+
+/// Serialize with an alternate TTML-family root namespace (for example DFXP).
+#[allow(dead_code)] // only called when the dfxp feature is enabled
+pub(crate) fn to_string_with_namespace(
+  subtitles: &[Subtitle],
+  header: Option<&str>,
+  namespace: &str,
+  styling_namespace: &str,
+) -> String {
+  to_string_with_namespace_and_profile(subtitles, header, namespace, styling_namespace, None)
+}
+
+fn to_string_with_namespace_and_profile(
+  subtitles: &[Subtitle],
+  header: Option<&str>,
+  namespace: &str,
+  styling_namespace: &str,
+  profile: Option<&str>,
+) -> String {
   let subtitles = filter_for_output(subtitles);
   let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
 
   let _ = writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)));
-  let tt = BytesStart::new("tt").with_attributes([
-    ("xmlns", "http://www.w3.org/ns/ttml"),
-    ("xmlns:tts", "http://www.w3.org/ns/ttml#styling"),
+  let mut attrs = vec![
+    ("xmlns", namespace),
+    ("xmlns:tts", styling_namespace),
     ("xml:lang", "en"),
-  ]);
+  ];
+  if profile.is_some() {
+    attrs.push(("xmlns:ttp", "http://www.w3.org/ns/ttml#parameter"));
+  }
+  if let Some(profile) = profile {
+    attrs.push(("ttp:profile", profile));
+  }
+  let tt = BytesStart::new("tt").with_attributes(attrs);
   let _ = writer.write_event(Event::Start(tt));
 
   // Optional <head> block — inject header verbatim as escaped XML text.
