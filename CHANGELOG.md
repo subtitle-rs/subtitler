@@ -26,6 +26,11 @@ adheres to [Semantic Versioning](https://semver.org/).
   ASS/SSA does not drop data outside the common `Subtitle` model.
   `section`/`section_mut` plus `Display` support raw edits;
   `to_subtitle_file` returns the legacy parsed view.
+- **TTML document root metadata**: `ttml::TtmlDocument::parse` retains root
+  attributes (`xml:lang`, `ttp:profile`, namespace declarations) and can
+  serialize them back with `Display`; `language()` / `profile()` expose
+  the two common metadata values. Writer no longer invents
+  `xml:lang="en"` for document-based round trips.
 
 ### Changed
 

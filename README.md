@@ -261,6 +261,14 @@ For cue-level structured text, `VttCue::text_tree()` returns a
 Use `to_vtt_string()` for VTT cue-text serialization and `to_plain_text()`
 for the visible text.
 
+### TTML Module (`subtitler::ttml`)
+
+`TtmlDocument::parse` keeps the root attributes (including `xml:lang`,
+`ttp:profile`, and namespace declarations) alongside the parsed cues.
+`Display` writes them back; `language()` and `profile()` expose the common
+metadata values. The legacy `parse_content` route remains the common
+`SubtitleFile` view.
+
 ### ASS Module (`subtitler::ass`)
 
 | Function | Description |

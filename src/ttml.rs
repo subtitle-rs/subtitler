@@ -13,6 +13,7 @@ use crate::types::AnyResult;
 use crate::utils::parse_timestamp;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
+use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -581,6 +582,99 @@ pub fn parse_bytes(data: &[u8]) -> AnyResult<SubtitleFile> {
   parse_content(text)
 }
 
+/// Root-level TTML document metadata plus the common subtitle view.
+///
+/// The legacy `parse_content` entry returns only `SubtitleFile::Ttml` with an
+/// optional header. This additive view keeps the root attributes, which carry
+/// `xml:lang`, `ttp:profile`, and namespace/profile declarations, so TTML →
+/// document → TTML does not replace them with writer defaults.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct TtmlDocument {
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub root_attributes: Vec<(String, String)>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub header: Option<String>,
+  pub subtitles: Vec<Subtitle>,
+}
+
+impl TtmlDocument {
+  /// Parse TTML content, retaining its root attributes.
+  pub fn parse(content: &str) -> AnyResult<Self> {
+    let file = parse_content(content)?;
+    let (header, subtitles) = match file {
+      SubtitleFile::Ttml { header, subtitles } => (header, subtitles),
+      #[allow(unreachable_patterns)]
+      _ => unreachable!("ttml::parse_content always returns SubtitleFile::Ttml"),
+    };
+    Ok(Self {
+      root_attributes: ttml_root_attributes(content),
+      header,
+      subtitles,
+    })
+  }
+
+  /// Value of the root `ttp:profile` attribute (or a profile-named attribute).
+  pub fn profile(&self) -> Option<&str> {
+    self
+      .root_attributes
+      .iter()
+      .find(|(key, _)| key.rsplit(':').next() == Some("profile"))
+      .map(|(_, value)| value.as_str())
+  }
+
+  /// Value of the root `xml:lang` / `lang` attribute.
+  pub fn language(&self) -> Option<&str> {
+    self
+      .root_attributes
+      .iter()
+      .find(|(key, _)| key == "xml:lang" || key == "lang")
+      .map(|(_, value)| value.as_str())
+  }
+
+  /// Return the common `SubtitleFile` view.
+  pub fn to_subtitle_file(&self) -> SubtitleFile {
+    SubtitleFile::Ttml {
+      header: self.header.clone(),
+      subtitles: self.subtitles.clone(),
+    }
+  }
+}
+
+impl std::fmt::Display for TtmlDocument {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(&to_string_with_root_attributes(
+      &self.subtitles,
+      self.header.as_deref(),
+      &self.root_attributes,
+    ))
+  }
+}
+
+fn ttml_root_attributes(content: &str) -> Vec<(String, String)> {
+  let mut reader = Reader::from_str(content);
+  reader.config_mut().trim_text(true);
+  loop {
+    match reader.read_event() {
+      Ok(Event::Start(event)) | Ok(Event::Empty(event))
+        if local_name(event.name().as_ref().as_bytes()) == b"tt" =>
+      {
+        return event
+          .attributes()
+          .flatten()
+          .map(|attr| {
+            (
+              attr.key.as_ref().to_string(),
+              attr.value.as_ref().to_string(),
+            )
+          })
+          .collect();
+      }
+      Ok(Event::Eof) | Err(_) => return Vec::new(),
+      _ => {}
+    }
+  }
+}
+
 /// Parse a TTML file asynchronously.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn parse_file(path: impl AsRef<std::path::Path>) -> AnyResult<SubtitleFile> {
@@ -872,22 +966,47 @@ fn to_string_with_namespace_and_profile(
   styling_namespace: &str,
   profile: Option<&str>,
 ) -> String {
+  let mut attrs = vec![
+    ("xmlns".to_string(), namespace.to_string()),
+    ("xmlns:tts".to_string(), styling_namespace.to_string()),
+    ("xml:lang".to_string(), "en".to_string()),
+  ];
+  if profile.is_some() {
+    attrs.push((
+      "xmlns:ttp".to_string(),
+      "http://www.w3.org/ns/ttml#parameter".to_string(),
+    ));
+  }
+  if let Some(profile) = profile {
+    attrs.push(("ttp:profile".to_string(), profile.to_string()));
+  }
+  to_string_with_attributes(subtitles, header, &attrs)
+}
+
+/// Serialize with caller-provided root attributes (used by the document API so
+/// language, profile, and namespace declarations survive a round trip).
+pub(crate) fn to_string_with_root_attributes(
+  subtitles: &[Subtitle],
+  header: Option<&str>,
+  attributes: &[(String, String)],
+) -> String {
+  to_string_with_attributes(subtitles, header, attributes)
+}
+
+fn to_string_with_attributes(
+  subtitles: &[Subtitle],
+  header: Option<&str>,
+  root_attributes: &[(String, String)],
+) -> String {
   let subtitles = filter_for_output(subtitles);
   let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
 
   let _ = writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)));
-  let mut attrs = vec![
-    ("xmlns", namespace),
-    ("xmlns:tts", styling_namespace),
-    ("xml:lang", "en"),
-  ];
-  if profile.is_some() {
-    attrs.push(("xmlns:ttp", "http://www.w3.org/ns/ttml#parameter"));
-  }
-  if let Some(profile) = profile {
-    attrs.push(("ttp:profile", profile));
-  }
-  let tt = BytesStart::new("tt").with_attributes(attrs);
+  let tt = BytesStart::new("tt").with_attributes(
+    root_attributes
+      .iter()
+      .map(|(key, value)| (key.as_str(), value.as_str())),
+  );
   let _ = writer.write_event(Event::Start(tt));
 
   // Optional <head> block — inject header verbatim as escaped XML text.
@@ -2040,5 +2159,49 @@ mod tests {
       reparsed.subtitles()[0].position.as_ref().unwrap(),
       sub.position.as_ref().unwrap()
     );
+  }
+}
+
+#[cfg(test)]
+mod document_tests {
+  use super::*;
+  use crate::model::SubtitleFormat;
+
+  const SAMPLE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="ja" ttp:profile="http://www.w3.org/ns/ttml/profile/imsc1"><body><div><p begin="00:00:01.000" end="00:00:02.000">こんにちは</p></div></body></tt>"#;
+
+  #[test]
+  fn document_preserves_root_language_and_profile() {
+    let document = TtmlDocument::parse(SAMPLE).unwrap();
+    assert_eq!(document.language(), Some("ja"));
+    assert_eq!(
+      document.profile(),
+      Some("http://www.w3.org/ns/ttml/profile/imsc1")
+    );
+    let output = document.to_string();
+    assert!(output.contains("xml:lang=\"ja\""));
+    assert!(output.contains("ttp:profile=\"http://www.w3.org/ns/ttml/profile/imsc1\""));
+    assert!(output.contains("xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\""));
+
+    let reparsed = TtmlDocument::parse(&output).unwrap();
+    assert_eq!(reparsed.language(), Some("ja"));
+    assert_eq!(reparsed.root_attributes, document.root_attributes);
+    assert_eq!(reparsed.subtitles, document.subtitles);
+  }
+
+  #[test]
+  fn document_does_not_invent_language_when_source_omits_it() {
+    let source = r#"<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:00:01.000" end="00:00:02.000">Hi</p></div></body></tt>"#;
+    let document = TtmlDocument::parse(source).unwrap();
+    assert_eq!(document.language(), None);
+    assert!(!document.to_string().contains("xml:lang"));
+  }
+
+  #[test]
+  fn document_maps_to_common_subtitle_file_view() {
+    let document = TtmlDocument::parse(SAMPLE).unwrap();
+    let file = document.to_subtitle_file();
+    assert_eq!(file.format(), Format::Ttml);
+    assert_eq!(file.subtitles()[0].text, "こんにちは");
   }
 }
