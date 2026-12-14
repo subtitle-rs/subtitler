@@ -530,10 +530,10 @@ pub fn parse_document(content: &str) -> AnyResult<VttDocument> {
 
   for raw in rest {
     let mut lines = raw.lines();
-    let Some(first_line) = lines.next() else {
+    let Some(first_line_raw) = lines.next() else {
       continue;
     };
-    let first_line = first_line.trim_end();
+    let first_line = first_line_raw.trim_end();
 
     if is_vtt_block_keyword(first_line, "STYLE") {
       document.blocks.push(VttBlock::Style((*raw).to_string()));
@@ -548,34 +548,39 @@ pub fn parse_document(content: &str) -> AnyResult<VttDocument> {
       continue;
     }
 
-    let (id, timing_line, text_lines): (Option<&str>, &str, Vec<&str>) =
-      if first_line.contains("-->") {
-        (None, first_line, lines.collect())
-      } else {
-        let Some(timing_line) = lines.next() else {
-          return Err(
-            SubtitleError::UnexpectedLine {
-              format: Format::Vtt,
-              row: 0,
-              expected: "timestamp",
-              got: raw.to_string(),
-            }
-            .into(),
-          );
-        };
-        if !timing_line.contains("-->") {
-          return Err(
-            SubtitleError::UnexpectedLine {
-              format: Format::Vtt,
-              row: 0,
-              expected: "timestamp",
-              got: timing_line.to_string(),
-            }
-            .into(),
-          );
-        }
-        (Some(first_line), timing_line.trim_end(), lines.collect())
+    let first_line_is_timing =
+      first_line.contains("-->") && parse_timestamps(first_line.trim(), Format::Vtt).is_ok();
+    let (id, timing_line, text_lines): (Option<&str>, &str, Vec<&str>) = if first_line_is_timing {
+      (None, first_line, lines.collect())
+    } else {
+      let Some(timing_line) = lines.next() else {
+        return Err(
+          SubtitleError::UnexpectedLine {
+            format: Format::Vtt,
+            row: 0,
+            expected: "timestamp",
+            got: raw.to_string(),
+          }
+          .into(),
+        );
       };
+      if !timing_line.contains("-->") {
+        return Err(
+          SubtitleError::UnexpectedLine {
+            format: Format::Vtt,
+            row: 0,
+            expected: "timestamp",
+            got: timing_line.to_string(),
+          }
+          .into(),
+        );
+      }
+      (
+        Some(first_line_raw),
+        timing_line.trim_end(),
+        lines.collect(),
+      )
+    };
 
     let timestamp = parse_timestamps(timing_line.trim(), Format::Vtt)?;
     document.cues.push(VttCue {
@@ -671,7 +676,7 @@ fn parse(content: &str) -> Result<(Option<String>, Vec<Subtitle>), SubtitleError
           || is_vtt_block_keyword(trimmed, "REGION")
         {
           phase = Phase::VttComment;
-        } else if trimmed.contains("-->") {
+        } else if trimmed.contains("-->") && parse_timestamps(trimmed, Format::Vtt).is_ok() {
           let timestamp = parse_timestamps(trimmed, Format::Vtt)?;
           let mut subtitle = Subtitle::new(timestamp.start, timestamp.end, "");
           subtitle.settings = timestamp.settings;
@@ -929,16 +934,13 @@ impl<'a> Iterator for VttStream<'a> {
           {
             self.phase = Phase::VttComment;
             self.in_note = true;
-          } else if trimmed.contains("-->") {
-            match parse_timestamps(trimmed, Format::Vtt) {
-              Ok(timestamp) => {
-                let mut subtitle = Subtitle::new(timestamp.start, timestamp.end, "");
-                subtitle.settings = timestamp.settings;
-                self.current_subtitle = Some(subtitle);
-                self.phase = Phase::Text;
-              }
-              Err(e) => return Some(Err(e.into())),
-            }
+          } else if trimmed.contains("-->") && parse_timestamps(trimmed, Format::Vtt).is_ok() {
+            let timestamp =
+              parse_timestamps(trimmed, Format::Vtt).expect("timing line was validated above");
+            let mut subtitle = Subtitle::new(timestamp.start, timestamp.end, "");
+            subtitle.settings = timestamp.settings;
+            self.current_subtitle = Some(subtitle);
+            self.phase = Phase::Text;
           } else {
             let index = trimmed.parse::<usize>().ok();
             let mut subtitle = Subtitle::new(0, 0, "");
@@ -1066,6 +1068,36 @@ mod tests {
     );
     assert_eq!(document.cues[0].text, "<v Alice>Hello &amp; <b>bye</b></v>");
     assert_eq!(to_string_document(&document), content);
+  }
+
+  #[test]
+  fn test_document_preserves_whitespace_and_arrow_like_identifiers() {
+    // Adapted from WPT webvtt/parsing/file-parsing/support/ids.test
+    // (BSD-3-Clause; identifiers and timing cases only).
+    let content = "WEBVTT\n\n leading space\n00:00:00.000 --> 00:00:01.000\ntext0\n\ntrailing space \n00:00:00.000 --> 00:00:01.000\ntext1\n\n-->\n00:00:00.000 --> 00:00:01.000\ntext2\n\nfoo-->\n00:00:00.000 --> 00:00:01.000\ntext3\n";
+    let document = parse_document(content).unwrap();
+    let ids: Vec<Option<&str>> = document.cues.iter().map(|cue| cue.id.as_deref()).collect();
+    assert_eq!(
+      ids,
+      [
+        Some(" leading space"),
+        Some("trailing space "),
+        Some("-->"),
+        Some("foo-->")
+      ]
+    );
+    assert_eq!(to_string_document(&document), content);
+  }
+
+  #[test]
+  fn test_legacy_parser_accepts_arrow_like_first_line_as_identifier() {
+    // Adapted from the first six cue blocks in WPT
+    // webvtt/parsing/file-parsing/support/arrows.test (BSD-3-Clause).
+    let content = "WEBVTT\n\n-->\n00:00:00.000 --> 00:00:01.000\ntext0\n\nfoo-->\n00:00:00.000 --> 00:00:01.000\ntext1\n";
+    let file = parse_content(content).unwrap();
+    assert_eq!(file.subtitles().len(), 2);
+    assert_eq!(file.subtitles()[0].text, "text0");
+    assert_eq!(file.subtitles()[1].text, "text1");
   }
 
   #[test]

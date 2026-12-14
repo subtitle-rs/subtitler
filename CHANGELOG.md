@@ -54,6 +54,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **Legacy WebVTT parsers skip STYLE/REGION blocks**: the eager and
   streaming parsers no longer treat a `STYLE` or `REGION` line as a cue
   identifier and fail on its following lines.
+- **WebVTT cue-identifier edge cases**: a line such as `-->` or `foo-->`
+  that is not a valid timing line is treated as a cue identifier instead
+  of a hard parse error; `VttDocument` also preserves leading/trailing
+  whitespace in identifiers.
 
 ## [2.13.0] - 2026-10-31
 
