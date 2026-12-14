@@ -69,6 +69,31 @@ pub fn imsc_validate(content: &str) -> Vec<ValidationIssue> {
     issues.push(ValidationIssue::ImscProhibited { detail });
   }
 
+  // tts:origin and tts:position are mutually exclusive in the Text profile
+  // (§8.4.7 / §8.4.8).
+  if uses_attribute(content, "tts:origin") && uses_attribute(content, "tts:position") {
+    issues.push(ValidationIssue::ImscProhibited {
+      detail: "tts:origin and tts:position must not both be present in a document".into(),
+    });
+  }
+
+  // ttp:tickRate is required when any time expression uses the `t` metric
+  // (§7.12.10 #tickRate).
+  if uses_tick_time_expression(content) && !content.contains("ttp:tickRate") {
+    issues.push(ValidationIssue::ImscProhibited {
+      detail: "tick-based time expressions used without ttp:tickRate on <tt>".into(),
+    });
+  }
+
+  // Each region carries its own tts:extent (§8.4.2).
+  for id in regions_without_extent(content) {
+    let label = id.map_or_else(|| "region".to_string(), |id| format!("region {id}"));
+    issues.push(ValidationIssue::ImscMissingAttribute {
+      element: label,
+      attribute: "tts:extent".into(),
+    });
+  }
+
   issues
 }
 
@@ -99,6 +124,35 @@ fn uses_frames_time_expression(content: &str) -> bool {
   // Match 00:00:01:12-style values inside begin/end attributes.
   let re = regex::Regex::new(r#"(?:begin|end|dur)="\d+:\d{2}:\d{2}:\d{2}""#).unwrap();
   re.is_match(content)
+}
+
+fn uses_attribute(content: &str, name: &str) -> bool {
+  let needle = format!(r"\b{}\s*=", regex::escape(name));
+  regex::Regex::new(&needle).is_ok_and(|re| re.is_match(content))
+}
+
+/// Detect time expressions using the `t` metric in begin/end/dur attributes.
+fn uses_tick_time_expression(content: &str) -> bool {
+  let re =
+    regex::Regex::new(r#"(?:begin|end|dur)\s*=\s*["'][^"']*\d+(?:\.\d+)?t[^"']*["']"#).unwrap();
+  re.is_match(content)
+}
+
+/// Return region ids that have no `tts:extent` on their start tag.
+fn regions_without_extent(content: &str) -> Vec<Option<String>> {
+  let re = regex::Regex::new(r#"(?s)<(?:[A-Za-z_][\w.-]*:)?region\b[^>]*>"#).unwrap();
+  let id_re = regex::Regex::new(r#"\bxml:id\s*=\s*["']([^"']+)["']"#).unwrap();
+  let mut out = Vec::new();
+  for m in re.find_iter(content) {
+    if !m.as_str().contains("tts:extent") {
+      let id = id_re
+        .captures(m.as_str())
+        .and_then(|caps| caps.get(1))
+        .map(|id| id.as_str().to_string());
+      out.push(id);
+    }
+  }
+  out
 }
 
 /// Find `tts:<attr>` attributes whose value starts with a minus sign
@@ -239,5 +293,45 @@ mod tests {
         .any(|i| matches!(i, ValidationIssue::ImscProhibited { detail }
         if detail.contains("clock")))
     );
+  }
+
+  #[test]
+  fn origin_and_position_together_are_flagged() {
+    let doc = r#"<tt xml:lang="en" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling"><body><div><p begin="00:00:01.000" end="00:00:02.000" tts:origin="10% 10%" tts:position="10% 10%">Hi</p></div></body></tt>"#;
+    let issues = imsc_validate(doc);
+    assert!(issues.iter().any(
+      |issue| matches!(issue, ValidationIssue::ImscProhibited { detail }
+        if detail.contains("tts:origin and tts:position"))
+    ));
+  }
+
+  #[test]
+  fn tick_time_without_tick_rate_is_flagged() {
+    let doc = r#"<tt xml:lang="en" xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="100t" end="200t">Hi</p></div></body></tt>"#;
+    let issues = imsc_validate(doc);
+    assert!(issues.iter().any(
+      |issue| matches!(issue, ValidationIssue::ImscProhibited { detail }
+        if detail.contains("ttp:tickRate"))
+    ));
+
+    let with_rate = doc.replace(
+      "<tt ",
+      r#"<tt ttp:tickRate="1000" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" "#,
+    );
+    let issues = imsc_validate(&with_rate);
+    assert!(!issues.iter().any(
+      |issue| matches!(issue, ValidationIssue::ImscProhibited { detail }
+        if detail.contains("ttp:tickRate"))
+    ));
+  }
+
+  #[test]
+  fn region_without_extent_is_flagged() {
+    let doc = r#"<tt xml:lang="en" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling"><head><layout><region xml:id="r1"/></layout></head><body><div><p begin="00:00:01.000" end="00:00:02.000">Hi</p></div></body></tt>"#;
+    let issues = imsc_validate(doc);
+    assert!(issues.iter().any(
+      |issue| matches!(issue, ValidationIssue::ImscMissingAttribute { element, attribute }
+        if element == "region r1" && attribute == "tts:extent")
+    ));
   }
 }

@@ -31,6 +31,9 @@ adheres to [Semantic Versioning](https://semver.org/).
   serialize them back with `Display`; `language()` / `profile()` expose
   the two common metadata values. Writer no longer invents
   `xml:lang="en"` for document-based round trips.
+- **More IMSC 1.1 Text static checks**: `validate --imsc` now also flags
+  `tts:origin` + `tts:position` together, tick-metric time expressions
+  without `ttp:tickRate`, and regions without `tts:extent`.
 
 ### Changed
 
