@@ -256,6 +256,11 @@ The traditional `parse_content` route still exposes the common
 `SubtitleFile` header + cues view; a document can be converted through
 `VttDocument::to_subtitle_file`.
 
+For cue-level structured text, `VttCue::text_tree()` returns a
+`VttCueText` with class, language, voice, ruby, timestamp, and text nodes.
+Use `to_vtt_string()` for VTT cue-text serialization and `to_plain_text()`
+for the visible text.
+
 ### ASS Module (`subtitler::ass`)
 
 | Function | Description |

@@ -185,6 +185,293 @@ impl VttCue {
     subtitle.text_parts = parts;
     subtitle
   }
+
+  /// Parse the raw cue payload into a structured cue-text tree.
+  ///
+  /// Unlike [`to_subtitle`](Self::to_subtitle), this view keeps the WebVTT
+  /// constructs that have no equivalent in the common `Subtitle` model:
+  /// class names, language and voice annotations, ruby text, and cue
+  /// timestamps.
+  pub fn text_tree(&self) -> VttCueText {
+    VttCueText::parse(&self.text)
+  }
+}
+
+/// Structured WebVTT cue text.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct VttCueText {
+  pub nodes: Vec<VttNode>,
+}
+
+/// A node in the WebVTT cue-text tree.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub enum VttNode {
+  Text(String),
+  Timestamp { ms: u64 },
+  Element(VttElement),
+}
+
+/// A WebVTT cue-text span.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct VttElement {
+  pub tag: VttTag,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub classes: Vec<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub annotation: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub children: Vec<VttNode>,
+}
+
+/// Known WebVTT cue-text tags plus a preserved unknown tag name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub enum VttTag {
+  Bold,
+  Italic,
+  Underline,
+  Class,
+  Ruby,
+  RubyText,
+  Voice,
+  Language,
+  Other(String),
+}
+
+impl VttTag {
+  fn from_name(name: &str) -> Option<Self> {
+    match name.to_ascii_lowercase().as_str() {
+      "b" => Some(Self::Bold),
+      "i" => Some(Self::Italic),
+      "u" => Some(Self::Underline),
+      "c" => Some(Self::Class),
+      "ruby" => Some(Self::Ruby),
+      "rt" => Some(Self::RubyText),
+      "v" => Some(Self::Voice),
+      "lang" => Some(Self::Language),
+      _ if !name.is_empty()
+        && name
+          .chars()
+          .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+      {
+        Some(Self::Other(name.to_string()))
+      }
+      _ => None,
+    }
+  }
+
+  pub fn name(&self) -> &str {
+    match self {
+      Self::Bold => "b",
+      Self::Italic => "i",
+      Self::Underline => "u",
+      Self::Class => "c",
+      Self::Ruby => "ruby",
+      Self::RubyText => "rt",
+      Self::Voice => "v",
+      Self::Language => "lang",
+      Self::Other(name) => name,
+    }
+  }
+}
+
+impl VttCueText {
+  /// Parse a cue payload into text, timestamp, and element nodes.
+  pub fn parse(payload: &str) -> Self {
+    let mut pos = 0;
+    Self {
+      nodes: parse_vtt_nodes(payload, &mut pos, None),
+    }
+  }
+
+  /// Serialize the tree back to WebVTT cue-text syntax.
+  pub fn to_vtt_string(&self) -> String {
+    let mut output = String::new();
+    write_vtt_nodes(&self.nodes, &mut output);
+    output
+  }
+
+  /// Return the visible text with entities decoded and tags omitted.
+  pub fn to_plain_text(&self) -> String {
+    fn walk(nodes: &[VttNode], output: &mut String) {
+      for node in nodes {
+        match node {
+          VttNode::Text(text) => output.push_str(text),
+          VttNode::Timestamp { .. } => {}
+          VttNode::Element(element) => walk(&element.children, output),
+        }
+      }
+    }
+    let mut output = String::new();
+    walk(&self.nodes, &mut output);
+    output
+  }
+}
+
+fn push_vtt_text(nodes: &mut Vec<VttNode>, text: &str) {
+  if text.is_empty() {
+    return;
+  }
+  if let Some(VttNode::Text(existing)) = nodes.last_mut() {
+    existing.push_str(text);
+  } else {
+    nodes.push(VttNode::Text(text.to_string()));
+  }
+}
+
+fn decode_vtt_entities(raw: &str) -> String {
+  if !raw.contains('&') {
+    return raw.to_string();
+  }
+  let mut output = String::with_capacity(raw.len());
+  let mut rest = raw;
+  while let Some(index) = rest.find('&') {
+    output.push_str(&rest[..index]);
+    let after = &rest[index..];
+    let decoded = after.find(';').and_then(|semi| {
+      let entity = &after[1..semi];
+      let ch = match entity {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "nbsp" => Some('\u{00A0}'),
+        "lrm" => Some('\u{200E}'),
+        "rlm" => Some('\u{200F}'),
+        _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+          u32::from_str_radix(&entity[2..], 16)
+            .ok()
+            .and_then(char::from_u32)
+        }
+        _ if entity.starts_with('#') => entity[1..].parse::<u32>().ok().and_then(char::from_u32),
+        _ => None,
+      };
+      ch.map(|ch| (ch, semi + 1))
+    });
+    if let Some((ch, consumed)) = decoded {
+      output.push(ch);
+      rest = &after[consumed..];
+    } else {
+      output.push('&');
+      rest = &after[1..];
+    }
+  }
+  output.push_str(rest);
+  output
+}
+
+fn is_vtt_timestamp_token(token: &str) -> bool {
+  !token.is_empty()
+    && token
+      .bytes()
+      .all(|b| b.is_ascii_digit() || b == b':' || b == b'.')
+    && token.contains(':')
+}
+
+fn parse_vtt_start_tag(token: &str) -> Option<(VttTag, Vec<String>, Option<String>)> {
+  let mut parts = token.splitn(2, char::is_whitespace);
+  let head = parts.next().unwrap_or_default();
+  let mut name_parts = head.split('.');
+  let name = name_parts.next().unwrap_or_default();
+  let tag = VttTag::from_name(name)?;
+  let classes = name_parts
+    .filter(|class| !class.is_empty())
+    .map(decode_vtt_entities)
+    .collect();
+  let annotation = parts
+    .next()
+    .map(str::trim)
+    .filter(|annotation| !annotation.is_empty())
+    .map(decode_vtt_entities);
+  Some((tag, classes, annotation))
+}
+
+fn parse_vtt_nodes(payload: &str, pos: &mut usize, end_tag: Option<&str>) -> Vec<VttNode> {
+  let mut nodes = Vec::new();
+  while *pos < payload.len() {
+    let Some(relative) = payload[*pos..].find('<') else {
+      push_vtt_text(&mut nodes, &decode_vtt_entities(&payload[*pos..]));
+      *pos = payload.len();
+      break;
+    };
+    if relative > 0 {
+      push_vtt_text(
+        &mut nodes,
+        &decode_vtt_entities(&payload[*pos..*pos + relative]),
+      );
+      *pos += relative;
+    }
+
+    let Some(relative_end) = payload[*pos + 1..].find('>') else {
+      push_vtt_text(&mut nodes, &decode_vtt_entities(&payload[*pos..]));
+      *pos = payload.len();
+      break;
+    };
+    let end = *pos + 1 + relative_end;
+    let inside = &payload[*pos + 1..end];
+
+    if let Some(closing) = inside.strip_prefix('/') {
+      *pos = end + 1;
+      let close_name = closing.trim().split('.').next().unwrap_or_default();
+      if end_tag.is_some_and(|expected| expected.eq_ignore_ascii_case(close_name)) {
+        break;
+      }
+      continue;
+    }
+
+    if is_vtt_timestamp_token(inside) {
+      if let Ok(ms) = crate::utils::parse_timestamp(inside, Format::Vtt) {
+        nodes.push(VttNode::Timestamp { ms });
+        *pos = end + 1;
+        continue;
+      }
+    }
+
+    if let Some((tag, classes, annotation)) = parse_vtt_start_tag(inside) {
+      *pos = end + 1;
+      let children = parse_vtt_nodes(payload, pos, Some(tag.name()));
+      nodes.push(VttNode::Element(VttElement {
+        tag,
+        classes,
+        annotation,
+        children,
+      }));
+      continue;
+    }
+
+    // A `<` that does not start a valid cue-text tag is literal text.
+    push_vtt_text(&mut nodes, "<");
+    *pos += 1;
+  }
+  nodes
+}
+
+fn write_vtt_nodes(nodes: &[VttNode], output: &mut String) {
+  for node in nodes {
+    match node {
+      VttNode::Text(text) => output.push_str(&escape_cue_text(text)),
+      VttNode::Timestamp { ms } => {
+        output.push('<');
+        output.push_str(&format_timestamp(*ms, "WebVTT"));
+        output.push('>');
+      }
+      VttNode::Element(element) => {
+        output.push('<');
+        output.push_str(element.tag.name());
+        for class in &element.classes {
+          output.push('.');
+          output.push_str(class);
+        }
+        if let Some(annotation) = &element.annotation {
+          output.push(' ');
+          output.push_str(&escape_cue_text(annotation));
+        }
+        output.push('>');
+        write_vtt_nodes(&element.children, output);
+        output.push_str("</");
+        output.push_str(element.tag.name());
+        output.push('>');
+      }
+    }
+  }
 }
 
 impl VttDocument {
@@ -808,6 +1095,80 @@ mod tests {
     assert_eq!(subtitle.index, Some(42));
     assert_eq!(subtitle.text, "Hi");
     assert_eq!(subtitle.text_parts[0].voice.as_deref(), Some("Alice"));
+  }
+
+  #[test]
+  fn test_cue_text_tree_preserves_rich_vtt_constructs() {
+    let payload = "<c.red.bg_blue>Hello</c> <v Alice>Hi</v> <lang en>English</lang> <ruby>漢<rt>kan</rt></ruby>";
+    let tree = VttCueText::parse(payload);
+    assert_eq!(tree.to_vtt_string(), payload);
+    assert_eq!(tree.to_plain_text(), "Hello Hi English 漢kan");
+
+    let first = tree.nodes.first().expect("first node");
+    let VttNode::Element(class_element) = first else {
+      panic!("first node should be an element");
+    };
+    assert_eq!(class_element.tag, VttTag::Class);
+    assert_eq!(class_element.classes, ["red", "bg_blue"]);
+    assert_eq!(class_element.children, [VttNode::Text("Hello".to_string())]);
+
+    let voice = tree
+      .nodes
+      .iter()
+      .find_map(|node| match node {
+        VttNode::Element(element) if element.tag == VttTag::Voice => Some(element),
+        _ => None,
+      })
+      .expect("voice span");
+    assert_eq!(voice.annotation.as_deref(), Some("Alice"));
+
+    let language = tree
+      .nodes
+      .iter()
+      .find_map(|node| match node {
+        VttNode::Element(element) if element.tag == VttTag::Language => Some(element),
+        _ => None,
+      })
+      .expect("language span");
+    assert_eq!(language.annotation.as_deref(), Some("en"));
+
+    let ruby = tree
+      .nodes
+      .iter()
+      .find_map(|node| match node {
+        VttNode::Element(element) if element.tag == VttTag::Ruby => Some(element),
+        _ => None,
+      })
+      .expect("ruby span");
+    assert!(matches!(
+      ruby.children.get(1),
+      Some(VttNode::Element(rt)) if rt.tag == VttTag::RubyText
+    ));
+  }
+
+  #[test]
+  fn test_cue_text_tree_decodes_entities_and_timestamps() {
+    let payload = "A &amp; B <00:00:01.500> <c>Hi</c>";
+    let tree = VttCueText::parse(payload);
+    assert!(matches!(
+      tree.nodes.first(),
+      Some(VttNode::Text(text)) if text == "A & B "
+    ));
+    assert!(matches!(
+      tree.nodes.get(1),
+      Some(VttNode::Timestamp { ms: 1500 })
+    ));
+    assert_eq!(tree.to_vtt_string(), payload);
+    assert_eq!(tree.to_plain_text(), "A & B  Hi");
+
+    let cue = VttCue {
+      id: None,
+      start: 0,
+      end: 1_000,
+      settings: None,
+      text: payload.to_string(),
+    };
+    assert_eq!(cue.text_tree(), tree);
   }
 
   #[test]

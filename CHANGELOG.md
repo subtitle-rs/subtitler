@@ -16,6 +16,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **WebVTT document conversions**: `VttCue::to_subtitle` and
   `VttDocument::to_subtitle_file` provide the legacy best-effort styled
   view without dropping the source blocks from the document.
+- **Structured WebVTT cue text**: `VttCue::text_tree` returns a
+  `VttCueText` tree that preserves class names, language and voice
+  annotations, ruby text, cue timestamps, and entities. It can serialize
+  back with `to_vtt_string` or flatten with `to_plain_text`.
 
 ### Changed
 
