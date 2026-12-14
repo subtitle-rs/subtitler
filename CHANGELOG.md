@@ -34,6 +34,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **More IMSC 1.1 Text static checks**: `validate --imsc` now also flags
   `tts:origin` + `tts:position` together, tick-metric time expressions
   without `ttp:tickRate`, and regions without `tts:extent`.
+- **Conformance fixture harness**: `tests/conformance/` contains a small
+  provenance-tracked WPT WebVTT fixture set (BSD-3-Clause, source and
+  revisions recorded), and CI now runs `cargo test --test conformance`.
+  Current selected cases: `ids.test` and `header-garbage.test`.
 
 ### Changed
 

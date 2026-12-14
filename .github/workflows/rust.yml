@@ -57,6 +57,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --examples --verbose
 
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run selected WebVTT conformance fixtures
+        run: cargo test --test conformance -- --nocapture
+
   wasm:
     runs-on: ubuntu-latest
     steps:

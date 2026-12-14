@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "retrieved": "2026-12-15",
+  "upstreams": {
+    "wpt": {
+      "name": "web-platform-tests/wpt",
+      "url": "https://github.com/web-platform-tests/wpt/tree/master/webvtt",
+      "license": "BSD-3-Clause",
+      "license_file": "WPT-LICENSE.md",
+      "fixture_revision": "4e1550d4122a157fc735599ab6e2ceea7432ae72",
+      "fixture_revision_date": "2017-03-06T07:22:02Z"
+    }
+  },
+  "webvtt": [
+    {
+      "name": "wpt-file-parsing-ids",
+      "source": "webvtt/parsing/file-parsing/support/ids.test",
+      "license": "BSD-3-Clause",
+      "input": "fixtures/webvtt/ids.vtt",
+      "notes": "Decoded input body; cue id/text/time assertions transcribed from the upstream test.",
+      "expected_cues": [
+        { "id": " leading space", "start": 0, "end": 1000, "text": "text0" },
+        { "id": "trailing space ", "start": 0, "end": 1000, "text": "text1" },
+        { "id": "-- >", "start": 0, "end": 1000, "text": "text2" },
+        { "id": "->", "start": 0, "end": 1000, "text": "text3" },
+        { "id": " ", "start": 0, "end": 1000, "text": "text4" }
+      ]
+    },
+    {
+      "name": "wpt-file-parsing-header-garbage",
+      "source": "webvtt/parsing/file-parsing/support/header-garbage.test",
+      "license": "BSD-3-Clause",
+      "input": "fixtures/webvtt/header-garbage.vtt",
+      "notes": "Decoded input body; cue assertions transcribed from the upstream test.",
+      "expected_cues": [
+        { "id": null, "start": 0, "end": 1000, "text": "text" }
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "source": "webvtt/parsing/file-parsing/support/arrows.test",
+      "status": "not-imported",
+      "reason": "The parser still rejects some blocks that WPT expects to ignore and does not yet split consecutive cues without blank lines; only identifier edge cases are covered by unit regressions, not this fixture."
+    }
+  ]
+}

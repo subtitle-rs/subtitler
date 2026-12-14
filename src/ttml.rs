@@ -606,6 +606,7 @@ impl TtmlDocument {
       #[allow(unreachable_patterns)]
       _ => unreachable!("ttml::parse_content always returns SubtitleFile::Ttml"),
     };
+    let header = header.or_else(|| ttml_head_metadata(content));
     Ok(Self {
       root_attributes: ttml_root_attributes(content),
       header,
@@ -647,6 +648,48 @@ impl std::fmt::Display for TtmlDocument {
       self.header.as_deref(),
       &self.root_attributes,
     ))
+  }
+}
+
+/// Collect `<metadata>` children that are direct children of `<head>`.
+///
+/// Metadata commonly carries `ttm:agent`/speaker data. It can be placed back
+/// into the generated `<head>` without duplicating `<styling>` or `<layout>`
+/// (which the writer synthesizes from parsed subtitle style/position data).
+fn ttml_head_metadata(content: &str) -> Option<String> {
+  let head_start = content.find("<head")?;
+  let after_head = &content[head_start..];
+  let open_end = after_head.find('>')?;
+  if after_head[..=open_end].trim_end().ends_with("/>") {
+    return None;
+  }
+  let inner_start = head_start + open_end + 1;
+  let inner_end = content[inner_start..].find("</head>")? + inner_start;
+  let head_inner = &content[inner_start..inner_end];
+
+  let mut metadata = Vec::new();
+  let mut rest = head_inner;
+  while let Some(start) = rest.find("<metadata") {
+    let candidate = &rest[start..];
+    let Some(candidate_open_end) = candidate.find('>') else {
+      break;
+    };
+    if candidate[..=candidate_open_end].trim_end().ends_with("/>") {
+      rest = &candidate[candidate_open_end + 1..];
+      continue;
+    }
+    let Some(close_rel) = candidate[candidate_open_end + 1..].find("</metadata>") else {
+      break;
+    };
+    let end = candidate_open_end + 1 + close_rel + "</metadata>".len();
+    metadata.push(candidate[..end].to_string());
+    rest = &candidate[end..];
+  }
+
+  if metadata.is_empty() {
+    None
+  } else {
+    Some(metadata.join("\n"))
   }
 }
 
@@ -2203,5 +2246,22 @@ mod document_tests {
     let file = document.to_subtitle_file();
     assert_eq!(file.format(), Format::Ttml);
     assert_eq!(file.subtitles()[0].text, "こんにちは");
+  }
+
+  #[test]
+  fn document_preserves_head_metadata() {
+    let source = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="en"><head><metadata><ttm:agent xml:id="alice" type="other"><ttm:name type="full">Alice</ttm:name></ttm:agent></metadata><styling><style xml:id="s1" tts:color="yellow" xmlns:tts="http://www.w3.org/ns/ttml#styling"/></styling></head><body><div><p begin="00:00:01.000" end="00:00:02.000" style="s1">Hi</p></div></body></tt>"#;
+    let document = TtmlDocument::parse(source).unwrap();
+    assert!(
+      document
+        .header
+        .as_deref()
+        .is_some_and(|header| header.contains("<ttm:agent"))
+    );
+    let output = document.to_string();
+    assert!(output.contains("<ttm:agent xml:id=\"alice\""));
+    let reparsed = TtmlDocument::parse(&output).unwrap();
+    assert_eq!(reparsed.header, document.header);
+    assert_eq!(reparsed.subtitles, document.subtitles);
   }
 }
