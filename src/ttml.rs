@@ -113,22 +113,22 @@ fn parse_region_tag(e: &BytesStart, regions: &mut HashMap<String, RawRegion>) {
   let mut id = None;
   let mut region = RawRegion::default();
   for attr in e.attributes().flatten() {
-    let key = local_name(attr.key.as_ref());
-    let val = String::from_utf8_lossy(&attr.value);
+    let key = local_name(attr.key.as_ref().as_bytes());
+    let val = attr.value.as_ref();
     match key {
-      b"id" => id = Some(val.into_owned()),
+      b"id" => id = Some(val.to_string()),
       b"origin" => {
-        let (x, y) = parse_pct_pair(&val);
+        let (x, y) = parse_pct_pair(val);
         region.x = x;
         region.y = y;
       }
       b"extent" => {
-        let (w, h) = parse_pct_pair(&val);
+        let (w, h) = parse_pct_pair(val);
         region.w = w;
         region.h = h;
       }
-      b"displayAlign" => region.display_align = parse_display_align(&val),
-      b"textAlign" => region.text_align = parse_text_align(&val),
+      b"displayAlign" => region.display_align = parse_display_align(val),
+      b"textAlign" => region.text_align = parse_text_align(val),
       _ => {}
     }
   }
@@ -153,16 +153,16 @@ fn parse_style_tag(e: &BytesStart, styles: &mut HashMap<String, RawStyle>) {
   let mut id = None;
   let mut raw = RawStyle::default();
   for attr in e.attributes().flatten() {
-    let key = local_name(attr.key.as_ref());
-    let val = String::from_utf8_lossy(&attr.value);
+    let key = local_name(attr.key.as_ref().as_bytes());
+    let val = attr.value.as_ref();
     match key {
-      b"id" => id = Some(val.into_owned()),
+      b"id" => id = Some(val.to_string()),
       b"style" => raw.parents = val.split_whitespace().map(str::to_string).collect(),
       b"fontWeight" => raw.bold = Some(val == "bold"),
       b"fontStyle" => raw.italic = Some(val == "italic"),
       b"textDecoration" => raw.underline = Some(val.split_whitespace().any(|t| t == "underline")),
-      b"textAlign" => raw.text_align = parse_text_align(&val),
-      _ => merge_style_attribute(&mut raw.props, key, &val),
+      b"textAlign" => raw.text_align = parse_text_align(val),
+      _ => merge_style_attribute(&mut raw.props, key, val),
     }
   }
   if let Some(id) = id {
@@ -295,8 +295,8 @@ fn read_paragraph_attrs(
 
   let mut resolved = ResolvedStyle::default();
   for attr in e.attributes().flatten() {
-    if local_name(attr.key.as_ref()) == b"style" {
-      let val = String::from_utf8_lossy(&attr.value);
+    if local_name(attr.key.as_ref().as_bytes()) == b"style" {
+      let val = attr.value.as_ref();
       for id in val.split_whitespace() {
         if out.style.is_none() {
           out.style = Some(id.to_string());
@@ -314,19 +314,19 @@ fn read_paragraph_attrs(
   let mut region_id: Option<String> = None;
   let mut p_text_align: Option<HorizontalAlign> = None;
   for attr in e.attributes().flatten() {
-    let key = local_name(attr.key.as_ref());
-    let val = String::from_utf8_lossy(&attr.value);
+    let key = local_name(attr.key.as_ref().as_bytes());
+    let val = attr.value.as_ref();
     match key {
-      b"begin" => out.start = ttml_to_ms(&val),
-      b"end" => out.end = ttml_to_ms(&val),
+      b"begin" => out.start = ttml_to_ms(val),
+      b"end" => out.end = ttml_to_ms(val),
       b"dur" if out.end.is_none() => {
-        if let (Some(s), Some(d)) = (out.start, ttml_to_ms(&val)) {
+        if let (Some(s), Some(d)) = (out.start, ttml_to_ms(val)) {
           out.end = Some(s + d);
         }
       }
-      b"region" => region_id = Some(val.into_owned()),
-      b"textAlign" => p_text_align = parse_text_align(&val),
-      _ => merge_style_attribute(&mut out.props, key, &val),
+      b"region" => region_id = Some(val.to_string()),
+      b"textAlign" => p_text_align = parse_text_align(val),
+      _ => merge_style_attribute(&mut out.props, key, val),
     }
   }
 
@@ -391,7 +391,7 @@ pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
   loop {
     match reader.read_event_into(&mut buf) {
       Ok(Event::Start(ref e)) => {
-        let tag = local_name(e.name().as_ref()).to_vec();
+        let tag = local_name(e.name().as_ref().as_bytes()).to_vec();
         match tag.as_slice() {
           b"p" => {
             in_p = true;
@@ -413,13 +413,13 @@ pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
             span_props = StyleProps::default();
             let mut is_bg = false;
             for attr in e.attributes().flatten() {
-              let key = local_name(attr.key.as_ref());
-              let val = String::from_utf8_lossy(&attr.value);
+              let key = local_name(attr.key.as_ref().as_bytes());
+              let val = attr.value.as_ref();
               // `ttm:role` (TTML 1.0) / `role` (TTML2) — token list.
               if key == b"role" && val.split_whitespace().any(|r| r == "x-bg") {
                 is_bg = true;
               }
-              merge_style_attribute(&mut span_props, key, &val);
+              merge_style_attribute(&mut span_props, key, val);
             }
             if is_bg {
               bg_depth += 1;
@@ -437,7 +437,7 @@ pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
         }
       }
       Ok(Event::Empty(ref e)) => {
-        let tag = local_name(e.name().as_ref()).to_vec();
+        let tag = local_name(e.name().as_ref().as_bytes()).to_vec();
         if tag.as_slice() == b"br" && in_p {
           current_text.push('\n');
           parts.push(TextPart::plain("\n"));
@@ -459,10 +459,7 @@ pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
         }
       }
       Ok(Event::Text(ref e)) => {
-        let text = e.decode().map_err(|e| SubtitleError::Xml {
-          format: Format::Ttml,
-          error: e.to_string(),
-        })?;
+        let text = e.xml10_content();
         if in_p && !text.trim().is_empty() {
           let mut segment = text.to_string();
           if pending_bg_space {
@@ -487,14 +484,11 @@ pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
       }
       Ok(Event::GeneralRef(ref e)) => {
         if in_p {
-          let name = e.decode().map_err(|e| SubtitleError::Xml {
-            format: Format::Ttml,
-            error: e.to_string(),
-          })?;
+          let name: &str = e.as_ref();
           let resolved = if let Ok(Some(ch)) = e.resolve_char_ref() {
             ch.to_string()
           } else {
-            match name.as_ref() {
+            match name {
               "amp" => "&".to_string(),
               "lt" => "<".to_string(),
               "gt" => ">".to_string(),
@@ -527,7 +521,7 @@ pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
         }
       }
       Ok(Event::End(ref e)) => {
-        let tag = local_name(e.name().as_ref()).to_vec();
+        let tag = local_name(e.name().as_ref().as_bytes()).to_vec();
         match tag.as_slice() {
           b"p" => {
             if let (Some(start), Some(end)) = (current_start, current_end) {

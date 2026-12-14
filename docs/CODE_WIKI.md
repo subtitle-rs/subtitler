@@ -1,6 +1,6 @@
 # Subtitler Code Wiki
 
-> 版本: v2.13.0 · Rust Edition 2024 · MSRV 1.85
+> 版本: v2.13.0 · Rust Edition 2024 · MSRV 1.86
 > 17 字幕格式 · 528 tests · IMSC 1.1 校验 · 锚点自动对轴 · 卡拉OK · WASM-tested · fuzz targets · Pipeline DSL · API-unified · CI-hardened · Guideline QC 预设 · Shot-change 规则 · 嵌入字体/样式/位置发射
 
 ---
@@ -615,7 +615,7 @@ let all = parser.collect_all()?;
 | `chardetng` | 1 | 编码启发式检测 | 否 |
 | `clap` | 4 | CLI 参数解析（derive） | 否 |
 | `encoding_rs` | 0.8 | 多编码解码（GBK/JIS/Big5） | 否 |
-| `quick-xml` | 0.41 | TTML XML 解析 | ✅ (ttml) |
+| `quick-xml` | 0.42 | TTML XML 解析 | ✅ (ttml) |
 | `regex` | 1 | 时间戳/标签/规范化正则 | 否 |
 | `reqwest` | 0.13 | HTTP 客户端（rustls） | ✅ (http) |
 | `serde` | 1 | 序列化（derive） | 否 |
@@ -691,7 +691,7 @@ subtitler = { version = "1.4", default-features = false, features = ["srt", "vtt
 
 ### 9.1 环境要求
 
-- Rust 1.85+（Edition 2024）
+- Rust 1.86+（Edition 2024）
 - 单 crate 仓库，所有 `cargo` 命令在 [subtitler/](file:///Users/mankong/volumes/code/subtitle-rs/subtitler) 目录下执行。
 
 ### 9.2 常用命令
@@ -1019,7 +1019,7 @@ cargo build --examples                       # 示例仍工作
 
 > ⚠ **当前缺口**（路线图 2.3 补）：
 > - 不测 WASM build（`wasm-pack` / `cargo build --target wasm32-unknown-unknown`）。
-> - 不测 MSRV（rust-version = 1.85，CI 用 stable）。
+> - 不测 MSRV（rust-version = 1.86，CI 用 stable）。
 > - clippy 只跑 default features，`--no-default-features` 路径的 `#[cfg]` 代码未被 lint。
 
 ### 15.2 发布流程 ([.github/workflows/release.yml](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/.github/workflows/release.yml))

@@ -10,6 +10,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 - TBD — next batch items live on feature branches until merged.
 
+### Changed
+
+- **Dependency refresh**: `cargo update` plus `Cargo.toml` minimum
+  requirements aligned to the lockfile. `quick-xml` 0.41 → 0.42 (TTML parser
+  migrated to its string-based API) and `criterion` 0.7 → 0.8.2; MSRV raised
+  to Rust 1.86, required by both. `encoding_rs` and `proptest` remain on the
+  newest Rust 1.86-compatible releases (their latest requires Rust 1.88).
+
 ## [2.13.0] - 2026-10-31
 
 > Theme: broadcast deep formats (v2.13 of the [2026-10-31 roadmap](docs/superpowers/specs/2026-10-31-v3-ambition-roadmap-design.md)).

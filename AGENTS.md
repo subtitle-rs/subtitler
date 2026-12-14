@@ -9,7 +9,7 @@
 - **17 种字幕格式**（SRT, VTT, ASS, SSA, MicroDVD, SubViewer, TTML, SBV, LRC, SAMI, MPL2, SCC, EBU STL, Spruce STL, DFXP, iTT, Whisper JSON），每个一个 feature flag。
 - 时间戳统一用**毫秒 (`u64`)**，不是秒。
 - `src/lib.rs` = 库根，`src/main.rs` = CLI 二进制。
-- 当前 MSRV: **1.85**（Edition 2024）。
+- 当前 MSRV: **1.86**（Edition 2024）。
 - 路线图见 `docs/superpowers/specs/2026-07-18-post-2.0-roadmap-design.md`。
 
 ---
@@ -192,7 +192,7 @@ cargo build --no-default-features --features spruce
 
 **经历 v2.7.1**：`cargo update` 82 个包后，本地全套门禁（stable 工具链）全绿并已 push，CI 的 msrv job（1.85）却挂了——`yoke-derive 0.8.3` 用了 `str::from_utf8` 的固有方法形式（1.85 编译不过），但它**没有声明提升 rust_version**，MSRV-aware 解析器（edition 2024 默认按 rust-version 解析）只能看声明值，照选不误。
 
-**规则**：依赖更新（`cargo update` / dependabot 响应）后，跑 `cargo +1.85 build`（§6.2 已纳入）。声明 MSRV 不可信——未声明或谎报的 crate 只能用真 1.85 编译器抓。定位方法：`cargo +1.85 build` 的 E0599/E0432 指向 registry 里某个 crate → `cargo update -p <crate> --precise <旧版>` 回钉。
+**规则**：依赖更新（`cargo update` / dependabot 响应）后，跑 `cargo +1.86 build`（§6.2 已纳入）。声明 MSRV 不可信——未声明或谎报的 crate 只能用真 1.86 编译器抓。定位方法：`cargo +1.86 build` 的 E0599/E0432 指向 registry 里某个 crate → `cargo update -p <crate> --precise <旧版>` 回钉。
 
 ### 3.18 最小 feature 组合下，tests/examples/lib-tests 三面都要过（v2.11 还债实录）
 
@@ -257,7 +257,7 @@ cargo clippy --all-targets -- -D warnings         # 0 警告（注意 --all-targ
 cargo test --all-targets                          # 全过，且测试数不减少
 cargo build --no-default-features --features srt  # 最小构建仍工作
 cargo build --examples                            # 示例仍工作
-cargo +1.85 build                                 # MSRV 仍编译（一次性: rustup toolchain install 1.85 --profile minimal）
+cargo +1.86 build                                 # MSRV 仍编译（一次性: rustup toolchain install 1.86 --profile minimal）
 ```
 
 ### 6.3 每个 bug 修复配套 regression 测试
