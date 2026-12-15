@@ -146,8 +146,12 @@ fn matrix_reports() {
           report
         );
       }
-      if src.format != dst.format && src.audit == "partial" {
-        assert!(!report.complete)
+      if report
+        .entries
+        .iter()
+        .any(|entry| entry.result == "unverified")
+      {
+        assert!(!report.complete, "{:?}: {:?}", src.format, report);
       }
       if src.format == Srt && dst.format == EbuStl {
         assert!(report.entries.iter().any(|e| e.feature == "timing"))

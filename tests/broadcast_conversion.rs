@@ -49,3 +49,44 @@ fn stl_position_extensions_are_reported() {
       .any(|e| e.feature == "vertical_position")
   );
 }
+#[cfg(all(feature = "subviewer", feature = "srt"))]
+#[test]
+fn subviewer_header_and_centiseconds_are_audited() {
+  use subtitler::{Format, conversion::*};
+  let source=b"[INFORMATION]\n[TITLE]Broadcast\n[END INFORMATION]\n[SUBTITLE]\n00:00:01.23,00:00:02.34\nHello\n";
+  let report = convert_with_report(source, Format::SubViewer, Format::Srt, &Default::default())
+    .unwrap()
+    .report;
+  assert!(
+    report
+      .entries
+      .iter()
+      .any(|e| e.feature == "header" && e.result == "dropped")
+  );
+  let precise = b"[SUBTITLE]\n00:00:01.23,00:00:02.34\nHello\n";
+  let report = convert_with_report(precise, Format::SubViewer, Format::Srt, &Default::default())
+    .unwrap()
+    .report;
+  assert!(
+    !report
+      .entries
+      .iter()
+      .any(|e| e.feature == "timing_precision")
+  );
+}
+#[cfg(all(feature = "sami", feature = "srt"))]
+#[test]
+fn sami_multiple_classes_and_hearing_impaired_markup_are_flagged() {
+  use subtitler::{Format, conversion::*};
+  let source=b"<SAMI><HEAD><STYLE>.ENCC { color: red; }\n.FRCC { color: blue; }</STYLE></HEAD><BODY><SYNC Start=1000><P Class=ENCC>Hello <i>world</i></P><P Class=FRCC>Salut</P></SYNC><SYNC Start=2000><P>Done</P></SYNC></BODY></SAMI>";
+  let report = convert_with_report(source, Format::Sami, Format::Srt, &Default::default())
+    .unwrap()
+    .report;
+  for feature in ["class_styles", "class_assignment", "markup"] {
+    assert!(
+      report.entries.iter().any(|e| e.feature == feature),
+      "{feature}: {:?}",
+      report.entries
+    )
+  }
+}

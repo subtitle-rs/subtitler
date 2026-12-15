@@ -8,7 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Added explicit SAMI style/class, SCC control stream/header, and EBU STL block-extension loss checks with independent fixtures.
+- Added explicit SAMI style/class, SCC control stream/header, EBU STL block-extension, and SubViewer header loss checks with independent fixtures.
+- Added SubViewer source precision auditing and clarified report completeness for known approximations and drops.
 
 - Added format capabilities and opt-in conversion reports with strict refusal of losses and unverified projections.
 - Added `convert --dry-run` for previews without file writes and exact text/timing counts in conversion reports.

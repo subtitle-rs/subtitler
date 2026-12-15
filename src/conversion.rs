@@ -489,6 +489,27 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
   if r.from == Format::Sbv {
     return Ok(());
   }
+  #[cfg(feature = "subviewer")]
+  if r.from == Format::SubViewer {
+    if let SubtitleFile::SubViewer {
+      header: Some(_), ..
+    } = _file
+    {
+      if r.to != Format::SubViewer {
+        r.record("header", "dropped", 0)
+      }
+    }
+    let original = crate::subviewer::parse_content(&text)?;
+    if original
+      .subtitles()
+      .iter()
+      .zip(_file.subtitles())
+      .any(|(a, b)| (a.start, a.end) != (b.start, b.end))
+    {
+      r.record("source_precision", "approximated", 0)
+    }
+    return Ok(());
+  }
   #[cfg(feature = "sami")]
   if r.from == Format::Sami {
     #[allow(irrefutable_let_patterns)]
@@ -503,7 +524,11 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
       if original.header.is_some() {
         r.record("header", "unverified", 0)
       }
-      if text.contains('<') && text.contains('&') {
+      if text.contains("<i")
+        || text.contains("<b")
+        || text.contains("<font")
+        || text.contains("&nbsp;")
+      {
         r.record("markup", "unverified", 0)
       }
       if data
