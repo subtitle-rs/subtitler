@@ -6,6 +6,29 @@
   feature = "srt"
 ))]
 #[cfg(any(feature = "sami", feature = "scc", feature = "ebu_stl"))]
+#[cfg(all(feature = "subviewer", feature = "srt"))]
+#[test]
+fn subviewer_unconsumed_text_is_refused() {
+  use subtitler::{Format, conversion::*};
+  let source = b"[SUBTITLE]\n00:00:01.00,00:00:02.00\nHello\nextra line\n";
+  let Err(ConversionError::Rejected(report)) = convert_with_report(
+    source,
+    Format::SubViewer,
+    Format::Srt,
+    &ConvertOptions {
+      strict: true,
+      ..Default::default()
+    },
+  ) else {
+    panic!("unconsumed SubViewer text must be audited")
+  };
+  assert!(
+    report
+      .entries
+      .iter()
+      .any(|entry| entry.feature == "document")
+  );
+}
 #[cfg(all(feature = "sami", feature = "srt"))]
 #[test]
 fn sami_class_styles_are_reported() {

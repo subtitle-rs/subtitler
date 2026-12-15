@@ -491,13 +491,24 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
   }
   #[cfg(feature = "subviewer")]
   if r.from == Format::SubViewer {
-    if let SubtitleFile::SubViewer {
-      header: Some(_), ..
-    } = _file
-    {
-      if r.to != Format::SubViewer {
+    if let SubtitleFile::SubViewer { header, .. } = _file {
+      if header.is_some() && r.to != Format::SubViewer {
         r.record("header", "dropped", 0)
       }
+    }
+    let canonical = crate::subviewer::to_string(_file.subtitles(), None);
+    let source_lines: Vec<_> = text
+      .lines()
+      .skip_while(|line| !(line.contains(':') && line.contains(',')))
+      .filter(|line| !line.trim().is_empty())
+      .collect();
+    let canonical_lines: Vec<_> = canonical
+      .lines()
+      .skip_while(|line| !(line.contains(':') && line.contains(',')))
+      .filter(|line| !line.trim().is_empty())
+      .collect();
+    if source_lines != canonical_lines {
+      r.record("document", "unverified", 0)
     }
     let original = crate::subviewer::parse_content(&text)?;
     if original
