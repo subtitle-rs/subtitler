@@ -25,6 +25,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- SRT conversion now omits ASS/SSA comments and drawing commands, resolves overrides to visible dialogue, and decodes WebVTT entities. WebVTT shifts keep interleaved NOTE blocks in place.
+- Reports distinguish equivalent changes (`converted`) from losses. Strict mode accepts verified equivalents.
 - QC now checks the longest line with or without a guideline preset. Legacy validation keeps its original limits.
 - Audited conversion reports SRT coordinates, unconsumed lines, and ambiguous SBV records. Best-effort keeps native SBV continuation lines and strict mode rejects them before writing.
 - Fixed SubViewer-only and SAMI + SRT builds. Audit SAMI class attributes with spaces around the equals sign. Removed the EBU STL position claim because the writer uses fixed placement.

@@ -321,3 +321,45 @@ pub(super) fn inspect_events(lines: &[String], index: &mut usize, report: &mut s
     }
   }
 }
+
+/// Project visible ASS/SSA events to SRT while preserving original event
+/// ordinals for the comparisons after re-parsing the output.
+#[cfg(all(feature = "ass", feature = "srt"))]
+pub(super) fn project_ass_srt(
+  file: &mut crate::SubtitleFile,
+  report: &mut super::Report,
+) -> Option<Vec<usize>> {
+  use crate::SubtitleFormat;
+  let events = match file {
+    crate::SubtitleFile::Ass(data) => data,
+    #[cfg(feature = "ssa")]
+    crate::SubtitleFile::Ssa(data) => data,
+    _ => return None,
+  };
+  if report.to != Format::Srt {
+    return None;
+  }
+
+  let mut ordinals = Vec::with_capacity(events.subtitles.len());
+  for (i, cue) in events.subtitles.iter_mut().enumerate() {
+    if cue.is_comment {
+      report.record("comment", "dropped", i + 1);
+      continue;
+    }
+    ordinals.push(i);
+    // The ASS parser has already decoded escapes and skipped drawing
+    // commands in these parts. Keep the parts for style/karaoke auditing.
+    if cue.text.contains('{') {
+      report.record("override", "dropped", i + 1);
+    }
+    if cue.text.contains("\\N") || cue.text.contains("\\n") {
+      report.record("line_break", "converted", i + 1);
+    }
+    if cue.text.contains("\\h") {
+      report.record("hard_space", "approximated", i + 1);
+    }
+    cue.text = cue.text_parts.iter().map(|p| p.text.as_str()).collect();
+  }
+  file.subtitles_mut().retain(|cue| !cue.is_comment);
+  Some(ordinals)
+}

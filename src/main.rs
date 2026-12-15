@@ -272,20 +272,37 @@ async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
 
   use subtitler::conversion::{ConversionError, ConvertOptions, convert_with_report, render_bytes};
   let target_fmt = Format::from(&to);
-  let output = if audit {
+  let source_fmt = Format::from(&from);
+  // Keep visible dialogue and VTT block order identical with and without
+  // report flags. The legacy string API has no source document to inspect.
+  let needs_document = match (source_fmt, target_fmt) {
+    #[cfg(all(feature = "srt", feature = "vtt"))]
+    (Format::Vtt, Format::Srt) => true,
+    #[cfg(all(feature = "srt", feature = "ass"))]
+    (Format::Ass, Format::Srt) => true,
+    #[cfg(all(feature = "srt", feature = "ssa"))]
+    (Format::Ssa, Format::Srt) => true,
+    #[cfg(all(feature = "srt", feature = "sbv"))]
+    (Format::Sbv, Format::Srt) => true,
+    #[cfg(feature = "vtt")]
+    (Format::Vtt, Format::Vtt) => args.shift.is_some(),
+    #[allow(unreachable_patterns)]
+    _ => false,
+  };
+  let output = if audit || needs_document {
     let opts = ConvertOptions {
       strict: args.strict,
       shift: args.shift,
       from_words: args.from_words,
     };
-    let (bytes, report) = match convert_with_report(&data, Format::from(&from), target_fmt, &opts) {
+    let (bytes, report) = match convert_with_report(&data, source_fmt, target_fmt, &opts) {
       Ok(out) => (out.output, out.report),
       Err(ConversionError::Rejected(report)) => (vec![], report),
       Err(e) => return Err(e.into()),
     };
     if args.json {
       println!("{}", serde_json::to_string_pretty(&report)?)
-    } else {
+    } else if audit {
       eprintln!(
         "Conversion {:?} -> {:?}, complete={}, rejected={}",
         report.from, report.to, report.complete, report.rejected

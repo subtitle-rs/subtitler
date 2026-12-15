@@ -25,13 +25,19 @@ not check destination permissions.
 |---|---|
 | `complete` | No inspected item remains unverified. Known losses may still be present. |
 | `rejected` | Strict policy blocked this operation. Best-effort conversions can succeed with findings. |
-| `entries` | Exceptions grouped by feature and outcome. Check the unit before adding counts. Several exceptions may refer to the same cue. |
+| `entries` | Changes grouped by feature and outcome. Strict mode accepts `converted` entries. Check the unit before adding counts. Several exceptions may refer to the same cue. |
 | `evidence.input_cues` | Cues in the parsed source, after any requested word grouping. |
 | `evidence.output_cues` | Cues read from the target, or null when parsing failed. |
-| `evidence.exact_text` | Matching decoded text at the same ordinal position. This excludes document structure and styling. |
+| `evidence.exact_text` | Matching decoded text for corresponding visible cues. This excludes document structure and styling. |
 | `evidence.exact_timing` | Matching start and end in the millisecond model after requested edits. This excludes precision lost on input. |
 
-When counts differ, both match counters stay zero. The report records
+ASS/SSA comments are omitted from SRT and counted as `comment` losses.
+The input count includes them. Comparisons use the remaining dialogue and
+examples retain their original event numbers. WebVTT ruby contributes its
+base text to SRT. Annotations are reported as losses. Entity decoding and
+ASS line breaks are marked `converted` when changing representation.
+
+When output counts differ unexpectedly, both match counters stay zero. The report records
 `cue_count` and avoids guessing which cue was dropped or split. An unedited
 same-format copy counts all parsed cues as exact because the bytes are identical.
 

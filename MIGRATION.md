@@ -7,15 +7,20 @@
 - CLI conversion now writes EBU STL as bytes. Use `conversion::render_bytes`
   in Rust for binary output. The legacy string API cannot represent arbitrary
   bytes. CLI conversion shifts now update grouped LRC timestamps.
+- With or without report flags, CLI conversion to SRT omits ASS/SSA comments,
+  strips override and drawing commands, decodes WebVTT entities and keeps
+  possible SBV continuation lines. WebVTT shifts retain interleaved notes.
+  The existing Rust string API is unchanged.
 - Any of `--dry-run`, `--report`, `--json` or `--strict` enables the audited path. Unedited
   same-format conversions return the original bytes after parsing. Custom
   `--fps` is unsupported in this path. SSA generation uses the ASS writer,
   which counts as an approximation.
 - Report schema 1 adds `evidence`. The exact counts compare decoded cue text
-  and requested millisecond timing independently. If cue counts differ, no
+  and requested millisecond timing independently. If cue counts differ unexpectedly, no
   ordinal comparisons are attempted. A null output count indicates that
   re-parsing failed. Unedited byte copies count all parsed cues as exact.
-- Report schema 1 lists exceptions by feature, stage and result. Counts use
+- Report schema 1 groups changes by feature, stage and result. Strict mode
+  permits equivalent changes marked `converted`. Counts use
   the indicated unit. Examples are one-based source positions, capped at
   three per entry. Document-wide findings have no position. The complete
   flag describes audit coverage. Check entries for actual losses even when
@@ -24,7 +29,8 @@
   are separate. Successful strict conversion covers the inspected model,
   without a guarantee of identical rendering across players.
 - QC schema 1 includes effective rules and sorted findings. Explicit limits
-  override presets. Maximum gap defaults to 5000 ms without a preset and is
+  override presets. QC checks character limits per line even without a preset.
+  Maximum gap defaults to 5000 ms without a preset and is
   otherwise opt-in. Shot checks default to 25 fps and two guard frames on
   each side. Supply the project rate for EDL input. Empty cut lists fail.
   Gap checks use chronological neighbors and return original cue indices.

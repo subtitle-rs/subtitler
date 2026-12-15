@@ -220,3 +220,170 @@ fn sbv_missing_body_does_not_swallow_next_cue() {
   assert!(!out.report.complete);
   assert!(convert_with_report(input, Format::Sbv, Format::Srt, &strict()).is_err());
 }
+
+#[cfg(feature = "vtt")]
+#[test]
+fn vtt_entities_are_decoded_once_and_strict_allows_equivalence() {
+  let input =
+    b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA&nbsp;B &#x4F60;&#22909; &rlm;abc &amp;lt;\n";
+  let out = convert_with_report(input, Format::Vtt, Format::Srt, &strict()).unwrap();
+  assert_eq!(
+    String::from_utf8(out.output).unwrap(),
+    "1\n00:00:01,000 --> 00:00:02,000\nA\u{a0}B 你好 \u{200f}abc &lt;\n"
+  );
+  assert!(out.report.complete && !out.report.rejected);
+  assert!(
+    out
+      .report
+      .entries
+      .iter()
+      .any(|e| e.feature == "entities" && e.result == "converted" && e.examples == [1])
+  );
+  let styled = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Jane Doe><c.loud><i.hot>A&amp;B</i></c> <ruby>cat<rt>kat</rt></ruby></v>\n";
+  let out = convert_with_report(styled, Format::Vtt, Format::Srt, &Default::default()).unwrap();
+  assert_eq!(out.output, b"1\n00:00:01,000 --> 00:00:02,000\nA&B cat\n");
+  for feature in ["voice", "class", "inline_style", "ruby"] {
+    assert!(
+      out
+        .report
+        .entries
+        .iter()
+        .any(|e| e.feature == feature && e.result == "dropped" && e.count == 1),
+      "{:?}",
+      out.report.entries
+    );
+  }
+  assert!(matches!(
+    convert_with_report(styled, Format::Vtt, Format::Srt, &strict()),
+    Err(ConversionError::Rejected(_))
+  ));
+}
+
+#[cfg(feature = "vtt")]
+#[test]
+fn vtt_shift_keeps_interleaved_notes_in_place() {
+  let input = "WEBVTT\n\nNOTE before\n\nid\n00:00:01.000 --> 00:00:02.000 line:20%\nFirst\n\nNOTE middle\n00:00:01.000 --> 00:00:02.000\n\nNOTE another\n\n00:00:03.000 --> 00:00:04.000\nSecond\n\nNOTE after\n";
+  let opts = ConvertOptions {
+    shift: Some(250),
+    ..strict()
+  };
+  let out = convert_with_report(input.as_bytes(), Format::Vtt, Format::Vtt, &opts).unwrap();
+  let expected = input
+    .replacen("01.000 --> 00:00:02.000", "01.250 --> 00:00:02.250", 1)
+    .replace("03.000 --> 00:00:04.000", "03.250 --> 00:00:04.250");
+  assert_eq!(String::from_utf8(out.output).unwrap(), expected);
+  assert!(out.report.entries.is_empty());
+}
+
+#[cfg(feature = "ass")]
+#[test]
+fn ass_to_srt_omits_comments_and_overrides_but_keeps_source_ordinals() {
+  let input = br#"[Script Info]
+ScriptType: v4.00+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Comment: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Do not publish
+Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\pos(20,30)\b1}Hello\Nthere
+Comment: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,Hidden
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,Ann,0,0,0,,{\p1}m 0 0 l 1 1{\p0}Bye
+"#;
+  let out = convert_with_report(input, Format::Ass, Format::Srt, &Default::default()).unwrap();
+  assert_eq!(
+    String::from_utf8(out.output).unwrap(),
+    "1\n00:00:01,000 --> 00:00:02,000\nHello\nthere\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n"
+  );
+  let r = out.report;
+  assert_eq!(r.evidence.input_cues, 4);
+  assert_eq!(r.evidence.output_cues, Some(2));
+  assert_eq!(r.evidence.exact_text, 2);
+  for (feature, examples) in [
+    ("comment", vec![1, 3]),
+    ("position", vec![2]),
+    ("inline_style", vec![2]),
+    ("actor", vec![4]),
+  ] {
+    assert!(
+      r.entries
+        .iter()
+        .any(|e| e.feature == feature && e.result == "dropped" && e.examples == examples),
+      "{:?}",
+      r.entries
+    );
+  }
+  assert!(!r.entries.iter().any(|e| e.feature == "cue_count"));
+  let Err(ConversionError::Rejected(rejection)) =
+    convert_with_report(input, Format::Ass, Format::Srt, &strict())
+  else {
+    panic!()
+  };
+  assert_eq!(rejection.entries, r.entries);
+}
+
+#[cfg(all(
+  feature = "cli",
+  feature = "vtt",
+  feature = "ass",
+  feature = "sbv",
+  not(target_arch = "wasm32")
+))]
+#[test]
+fn cli_reporting_does_not_change_srt_dialogue() {
+  let dir = tempfile::tempdir().unwrap();
+  let dst = dir.path().join("out.srt");
+  let cases = [
+    (
+      "ass",
+      "[Script Info]\nScriptType: v4.00+\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nComment: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Hidden\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}Hello\\NWorld\n",
+    ),
+    (
+      "vtt",
+      "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<c.green>Hell&#111;</c>\nWorld\n",
+    ),
+    ("sbv", "0:00:01.000,0:00:02.000\nHello\nWorld\n"),
+  ];
+  for (ext, content) in cases {
+    let src = dir.path().join(format!("input.{ext}"));
+    std::fs::write(&src, content).unwrap();
+    for json in [false, true] {
+      let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_subtitler"));
+      cmd.arg("convert").arg(&src).arg(&dst);
+      if json {
+        cmd.arg("--json");
+      }
+      let result = cmd.output().unwrap();
+      assert!(result.status.success(), "{ext}: {:?}", result.stderr);
+      if json {
+        let report: Report = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report.evidence.output_cues, Some(1));
+        assert!(!report.entries.is_empty());
+      } else {
+        assert!(result.stdout.is_empty());
+      }
+      assert_eq!(
+        std::fs::read_to_string(&dst).unwrap(),
+        "1\n00:00:01,000 --> 00:00:02,000\nHello\nWorld\n",
+        "{ext} json={json}"
+      );
+    }
+  }
+}
+
+#[cfg(all(feature = "cli", feature = "vtt", not(target_arch = "wasm32")))]
+#[test]
+fn cli_plain_shift_retains_notes_and_identifiers() {
+  let dir = tempfile::tempdir().unwrap();
+  let src = dir.path().join("src.vtt");
+  let text = "WEBVTT\n\nintro\n00:00:01.000 --> 00:00:02.000\nHi\n\nNOTE after\n";
+  std::fs::write(&src, text).unwrap();
+  let out = std::process::Command::new(env!("CARGO_BIN_EXE_subtitler"))
+    .arg("convert")
+    .arg(src)
+    .args(["-", "--to", "vtt", "--shift", "250"])
+    .output()
+    .unwrap();
+  assert!(out.status.success());
+  assert_eq!(
+    String::from_utf8(out.stdout).unwrap(),
+    text.replace(".000", ".250")
+  );
+}

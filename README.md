@@ -37,7 +37,8 @@ examples and the distinction between source precision and output timing.
 Use `--report` for a human summary on stderr. When writing with `--json`, choose a file
 destination so stdout can carry the report. Strict mode refuses dropped,
 approximated or unverified features before opening the destination. It also
-rejects partial source audits. See the [capability matrix](docs/CAPABILITIES.md)
+rejects partial source audits. Entries marked `converted` describe equivalent
+changes and can appear in successful strict reports. See the [capability matrix](docs/CAPABILITIES.md)
 for coverage and the [migration notes](MIGRATION.md) for limitations.
 
 ```rust

@@ -271,6 +271,12 @@ impl Report {
             | "binary_metadata"
             | "note"
             | "region"
+            | "override"
+            | "line_break"
+            | "hard_space"
+            | "entities"
+            | "voice"
+            | "unknown_tag"
             | "ruby"
             | "language"
             | "class"
@@ -288,6 +294,14 @@ impl Report {
             "script_info" | "layer" | "margins" | "effect" | "marked" => "projection",
             #[cfg(feature = "srt")]
             "position" if self.from == Format::Srt => "projection",
+            #[cfg(feature = "srt")]
+            "comment" if self.to == Format::Srt => "projection",
+            #[cfg(feature = "vtt")]
+            "inline_style" | "inline_timestamp"
+              if self.from == Format::Vtt && self.to != self.from =>
+            {
+              "projection"
+            }
             "shift_clipping" | "inline_timestamp" => "edit",
             _ => "output",
           }
@@ -675,18 +689,13 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
 }
 
 #[cfg(feature = "vtt")]
-fn writes_numbers(format: Format) -> bool {
-  match format {
-    Format::Vtt => true,
-    #[cfg(feature = "srt")]
-    Format::Srt => true,
-    #[allow(unreachable_patterns)]
-    _ => false,
-  }
-}
-#[cfg(feature = "vtt")]
-fn inspect_vtt(doc: &crate::vtt::VttDocument, r: &mut Report) {
-  use crate::vtt::VttBlock;
+fn project_vtt(doc: &crate::vtt::VttDocument, r: &mut Report) -> SubtitleFile {
+  use crate::vtt::{VttBlock, VttNode, VttTag};
+  #[cfg(feature = "srt")]
+  let to_srt = r.to == Format::Srt;
+  #[cfg(not(feature = "srt"))]
+  let to_srt = false;
+  let mut file = doc.to_subtitle_file();
   if doc.header.as_deref().is_some_and(|h| h.trim() != "WEBVTT") {
     r.record("header", "dropped", 0)
   }
@@ -701,48 +710,70 @@ fn inspect_vtt(doc: &crate::vtt::VttDocument, r: &mut Report) {
       i + 1,
     );
   }
-  for (i, c) in doc.cues.iter().enumerate() {
+  for (i, (c, cue)) in doc.cues.iter().zip(file.subtitles_mut()).enumerate() {
     if c
       .id
       .as_ref()
-      .is_some_and(|id| id != &(i + 1).to_string() || !writes_numbers(r.to))
+      .is_some_and(|id| id != &(i + 1).to_string() || !to_srt)
     {
       r.record("identifier", "dropped", i + 1)
     }
-    use crate::vtt::{VttNode, VttTag};
+    // Read visible text and losses from the same tree. The legacy cue
+    // projection leaves some tags and numeric references in the text.
     let tree = c.text_tree();
-    let mut stack: Vec<_> = tree.nodes.iter().collect();
+    let mut stack: Vec<_> = tree.nodes.iter().rev().collect();
     let mut keys = std::collections::BTreeSet::new();
+    let mut visible = String::new();
     while let Some(node) = stack.pop() {
       let key = match node {
-        VttNode::Text(_) => continue,
+        VttNode::Text(text) => {
+          if to_srt {
+            visible.push_str(text);
+          }
+          continue;
+        }
         VttNode::Timestamp { .. } => "inline_timestamp",
         VttNode::Element(el) => {
-          stack.extend(&el.children);
+          if !el.classes.is_empty() {
+            keys.insert("class");
+          }
+          // Only the ruby base belongs in plain dialogue.
+          if el.tag != VttTag::RubyText {
+            stack.extend(el.children.iter().rev());
+          }
           match el.tag {
             VttTag::Ruby | VttTag::RubyText => "ruby",
             VttTag::Language => "language",
             VttTag::Voice => "voice",
             VttTag::Class => "class",
             VttTag::Other(_) => "unknown_tag",
+            _ if to_srt => "inline_style",
             _ => continue,
           }
         }
       };
       keys.insert(key);
     }
+    if to_srt {
+      if c.text.contains('&') && crate::vtt::decode_vtt_entities(&c.text) != c.text {
+        r.record("entities", "converted", i + 1);
+      }
+      if keys.is_empty() && c.text.contains('<') && visible != cue.text {
+        r.record("markup", "unverified", i + 1);
+      }
+      cue.text = visible;
+      cue.text_parts.clear();
+    }
     for key in keys {
-      r.record(
-        key,
-        if writes_numbers(r.to) {
-          "approximated"
-        } else {
-          "unverified"
-        },
-        i + 1,
-      )
+      let result = if to_srt && key != "unknown_tag" {
+        "dropped"
+      } else {
+        "unverified"
+      };
+      r.record(key, result, i + 1);
     }
   }
+  file
 }
 
 fn finish(
@@ -752,7 +783,7 @@ fn finish(
 ) -> Result<ConversionOutcome, ConversionError> {
   r.entries
     .sort_by(|a, b| (&a.feature, &a.result).cmp(&(&b.feature, &b.result)));
-  if strict && !r.entries.is_empty() {
+  if strict && r.entries.iter().any(|e| e.result != "converted") {
     r.rejected = true;
     return Err(ConversionError::Rejected(r));
   }
@@ -780,7 +811,7 @@ pub fn convert_with_report(
   #[cfg(feature = "vtt")]
   let document = if from == Format::Vtt && !opts.from_words {
     let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
-    let mut doc = crate::vtt::parse_document(&text)?;
+    let (mut doc, positions) = crate::vtt::parse_ordered(&text)?;
     if to == from {
       r.evidence = Evidence::identical(doc.cues.len());
       let delta = opts.shift.unwrap_or_default();
@@ -803,9 +834,9 @@ pub fn convert_with_report(
           r.record("inline_timestamp", "unverified", i + 1)
         }
       }
-      let output = crate::vtt::to_string_document(&doc);
-      let reparsed = crate::vtt::parse_document(&output)?;
-      if reparsed != doc {
+      let output = crate::vtt::render_ordered(&doc, &positions);
+      let (reparsed, order) = crate::vtt::parse_ordered(&output)?;
+      if reparsed != doc || positions != order {
         r.evidence.output_cues = Some(reparsed.cues.len());
         r.evidence.exact_text = 0;
         r.evidence.exact_timing = 0;
@@ -813,8 +844,7 @@ pub fn convert_with_report(
       }
       return finish(output.into_bytes(), r, opts.strict);
     }
-    inspect_vtt(&doc, &mut r);
-    Some(doc.to_subtitle_file())
+    Some(project_vtt(&doc, &mut r))
   } else {
     None
   };
@@ -895,6 +925,10 @@ pub fn convert_with_report(
   if to == Format::Ssa && !retained {
     r.record("ssa_ass_dialect", "approximated", 0)
   }
+  #[cfg(all(feature = "ass", feature = "srt"))]
+  let source_indices = documents::project_ass_srt(&mut file, &mut r);
+  #[cfg(not(all(feature = "ass", feature = "srt")))]
+  let source_indices: Option<Vec<usize>> = None;
   let output = match preserved {
     Some(bytes) => bytes,
     None => render_bytes(&file, to),
@@ -908,7 +942,10 @@ pub fn convert_with_report(
       r.record("cue_count", "unverified", 0);
       return finish(output, r, opts.strict);
     }
-    for (i, (a, b)) in file.subtitles().iter().zip(actual).enumerate() {
+    for (ordinal, (a, b)) in file.subtitles().iter().zip(actual).enumerate() {
+      let i = source_indices
+        .as_ref()
+        .map_or(ordinal, |indices| indices[ordinal]);
       r.evidence.exact_text += usize::from(a.text == b.text);
       r.evidence.exact_timing += usize::from((a.start, a.end) == (b.start, b.end));
       if (a.start, a.end) != (b.start, b.end) {

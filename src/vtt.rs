@@ -318,7 +318,7 @@ fn push_vtt_text(nodes: &mut Vec<VttNode>, text: &str) {
   }
 }
 
-fn decode_vtt_entities(raw: &str) -> String {
+pub(crate) fn decode_vtt_entities(raw: &str) -> String {
   if !raw.contains('&') {
     return raw.to_string();
   }
@@ -495,6 +495,13 @@ fn is_vtt_block_keyword(line: &str, keyword: &str) -> bool {
 /// arbitrary cue identifiers. This is an additive entry point; the legacy
 /// [`parse_content`] API keeps its previous behaviour.
 pub fn parse_document(content: &str) -> AnyResult<VttDocument> {
+  Ok(parse_ordered(content)?.0)
+}
+
+/// Keep block positions outside the public document so existing struct
+/// literals remain compatible. Each position counts preceding cues.
+pub(crate) fn parse_ordered(content: &str) -> AnyResult<(VttDocument, Vec<usize>)> {
+  let mut positions = Vec::new();
   let content = content.strip_prefix('\u{FEFF}').unwrap_or(content);
   let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
   let raw_blocks: Vec<&str> = normalized
@@ -535,16 +542,18 @@ pub fn parse_document(content: &str) -> AnyResult<VttDocument> {
     };
     let first_line = first_line_raw.trim_end();
 
-    if is_vtt_block_keyword(first_line, "STYLE") {
-      document.blocks.push(VttBlock::Style((*raw).to_string()));
-      continue;
-    }
-    if is_vtt_block_keyword(first_line, "REGION") {
-      document.blocks.push(VttBlock::Region((*raw).to_string()));
-      continue;
-    }
-    if is_vtt_block_keyword(first_line, "NOTE") {
-      document.blocks.push(VttBlock::Note((*raw).to_string()));
+    let block = if is_vtt_block_keyword(first_line, "STYLE") {
+      Some(VttBlock::Style((*raw).to_string()))
+    } else if is_vtt_block_keyword(first_line, "REGION") {
+      Some(VttBlock::Region((*raw).to_string()))
+    } else if is_vtt_block_keyword(first_line, "NOTE") {
+      Some(VttBlock::Note((*raw).to_string()))
+    } else {
+      None
+    };
+    if let Some(block) = block {
+      positions.push(document.cues.len());
+      document.blocks.push(block);
       continue;
     }
 
@@ -592,12 +601,16 @@ pub fn parse_document(content: &str) -> AnyResult<VttDocument> {
     });
   }
 
-  Ok(document)
+  Ok((document, positions))
 }
 
 /// Serialize a [`VttDocument`] back to WebVTT text, preserving its blocks,
 /// identifiers, original cue settings, and payload text.
 pub fn to_string_document(document: &VttDocument) -> String {
+  render_ordered(document, &[])
+}
+
+pub(crate) fn render_ordered(document: &VttDocument, positions: &[usize]) -> String {
   let mut parts: Vec<String> = Vec::with_capacity(document.blocks.len() + document.cues.len() + 1);
   parts.push(
     document
@@ -605,8 +618,13 @@ pub fn to_string_document(document: &VttDocument) -> String {
       .clone()
       .unwrap_or_else(|| "WEBVTT".to_string()),
   );
-  parts.extend(document.blocks.iter().map(|block| block.raw().to_string()));
-  for cue in &document.cues {
+  let mut blocks = document.blocks.iter().enumerate().peekable();
+  for (i, cue) in document.cues.iter().enumerate() {
+    while let Some((_, block)) =
+      blocks.next_if(|(j, _)| positions.get(*j).copied().unwrap_or(0) == i)
+    {
+      parts.push(block.raw().to_owned());
+    }
     let mut cue_text = String::new();
     if let Some(id) = &cue.id {
       cue_text.push_str(id);
@@ -625,6 +643,7 @@ pub fn to_string_document(document: &VttDocument) -> String {
     cue_text.push_str(&cue.text);
     parts.push(cue_text);
   }
+  parts.extend(blocks.map(|(_, block)| block.raw().to_owned()));
   let mut output = parts.join("\n\n");
   if !output.ends_with('\n') {
     output.push('\n');
