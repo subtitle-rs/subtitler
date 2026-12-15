@@ -8,11 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- TBD — next batch items live on feature branches until merged.
+- Added format capabilities and opt-in conversion reports with strict refusal of losses and unverified projections.
 
 ### Changed
 
-- TBD.
+- CLI convert writes native EBU STL bytes. Fixed CLI compilation without TTML-family and Whisper features.
 
 ## [2.14.0] - 2026-12-15
 

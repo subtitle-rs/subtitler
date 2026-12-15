@@ -1623,6 +1623,7 @@ dependencies = [
  "serde-wasm-bindgen",
  "serde_json",
  "smallvec",
+ "tempfile",
  "thiserror",
  "tokio",
  "tracing",

@@ -23,6 +23,7 @@ use tracing_subscriber::FmtSubscriber;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> AnyResult<()> {
   let subscriber = FmtSubscriber::builder()
+    .with_writer(std::io::stderr)
     .with_max_level(Level::WARN)
     .finish();
   tracing::subscriber::set_global_default(subscriber)
@@ -31,6 +32,25 @@ async fn main() -> AnyResult<()> {
   let cli = cli::Cli::parse();
 
   match cli.command {
+    Commands::Capabilities { json, format } => {
+      let mut rows = subtitler::conversion::capabilities();
+      if let Some(f) = format {
+        rows.retain(|c| c.format == Format::from(&f))
+      }
+      if json {
+        println!("{}", serde_json::to_string_pretty(&rows)?)
+      } else {
+        for row in rows {
+          println!(
+            "{:?}  {}  {}  {}",
+            row.format,
+            row.timing,
+            row.audit,
+            row.document_features.join(", ")
+          )
+        }
+      }
+    }
     Commands::Parse(args) => cmd_parse(args).await?,
     Commands::Convert(args) => cmd_convert(args).await?,
     Commands::Validate(args) => cmd_validate(args).await?,
@@ -235,40 +255,77 @@ async fn cmd_parse(args: cli::ParseArgs) -> AnyResult<()> {
 }
 
 async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
+  if args.json && args.output == "-" {
+    anyhow::bail!("--json requires a file destination")
+  }
+  if (args.json || args.report || args.strict) && args.fps.is_some() {
+    anyhow::bail!("custom FPS is not supported in audited conversion")
+  }
   let (data, ext) = read_input(&args.input).await?;
   let from = resolve_format(&data, args.from.or(ext))
     .ok_or_else(|| anyhow::anyhow!("Cannot detect source format. Use --from to specify."))?;
   let to = resolve_output_format(&args.output, args.to)?;
 
-  let mut file = if args.from_words {
-    #[cfg(feature = "whisper")]
-    {
-      if !matches!(from, CliFormat::Whisper) {
-        anyhow::bail!("--from-words requires Whisper JSON input.");
+  use subtitler::conversion::{ConversionError, ConvertOptions, convert_with_report, render_bytes};
+  let target_fmt = Format::from(&to);
+  let output = if args.report || args.strict || args.json {
+    let opts = ConvertOptions {
+      strict: args.strict,
+      shift: args.shift,
+      from_words: args.from_words,
+    };
+    let (bytes, report) = match convert_with_report(&data, Format::from(&from), target_fmt, &opts) {
+      Ok(out) => (out.output, out.report),
+      Err(ConversionError::Rejected(report)) => (vec![], report),
+      Err(e) => return Err(e.into()),
+    };
+    if args.json {
+      println!("{}", serde_json::to_string_pretty(&report)?)
+    } else {
+      eprintln!(
+        "Conversion {:?} -> {:?}, complete={}, rejected={}",
+        report.from, report.to, report.complete, report.rejected
+      );
+      for e in &report.entries {
+        eprintln!(
+          "{} {} ({}), examples {:?}",
+          e.feature, e.result, e.count, e.examples
+        )
       }
-      let text = subtitler::encoding::decode_to_string(&data)?;
-      subtitler::whisper::parse_content_as_words(
-        &text,
-        &subtitler::whisper::WordGroupingOptions::default(),
-      )?
     }
-    #[cfg(not(feature = "whisper"))]
-    {
-      anyhow::bail!("--from-words requires the `whisper` feature.");
+    if report.rejected {
+      anyhow::bail!("strict conversion refused")
     }
+    bytes
   } else {
-    parse_to_file(&data, from).await?
+    let mut file = if args.from_words {
+      #[cfg(feature = "whisper")]
+      {
+        if !matches!(from, CliFormat::Whisper) {
+          anyhow::bail!("--from-words requires Whisper JSON input.");
+        }
+        let text = subtitler::encoding::decode_to_string(&data)?;
+        subtitler::whisper::parse_content_as_words(
+          &text,
+          &subtitler::whisper::WordGroupingOptions::default(),
+        )?
+      }
+      #[cfg(not(feature = "whisper"))]
+      {
+        anyhow::bail!("--from-words requires the `whisper` feature.");
+      }
+    } else {
+      parse_to_file(&data, from).await?
+    };
+
+    if let Some(shift) = args.shift {
+      file.shift_all(shift);
+    }
+
+    render_bytes(&file, target_fmt)
   };
-
-  if let Some(shift) = args.shift {
-    file.shift_all(shift);
-  }
-
-  let target_fmt = format_to_subtitle_format(&to);
-  let output = file.to_string_with_format(&target_fmt);
-
   if args.output == "-" {
-    print!("{output}");
+    std::io::Write::write_all(&mut std::io::stdout().lock(), &output)?;
   } else {
     tokio::fs::write(&args.output, &output).await?;
     eprintln!("Converted: {} -> {} ({})", args.input, args.output, to);
@@ -286,7 +343,17 @@ async fn cmd_validate(args: cli::ValidateArgs) -> AnyResult<()> {
 
   let issues = if args.imsc {
     // IMSC 1.1 profile validation applies to TTML-family documents.
-    if !matches!(format, CliFormat::Ttml | CliFormat::Dfxp | CliFormat::Itt) {
+    let xml = match format {
+      #[cfg(feature = "ttml")]
+      CliFormat::Ttml => true,
+      #[cfg(feature = "itt")]
+      CliFormat::Itt => true,
+      #[cfg(feature = "dfxp")]
+      CliFormat::Dfxp => true,
+      #[allow(unreachable_patterns)]
+      _ => false,
+    };
+    if !xml {
       eprintln!(
         "IMSC validation applies to TTML-family documents (ttml/dfxp/itt); got {:?} — running structural checks only.",
         format
@@ -783,12 +850,11 @@ async fn cmd_sync(args: cli::SyncArgs) -> AnyResult<()> {
   let output_path = args.output.clone().unwrap_or_else(|| args.input.clone());
   // Transcript formats (Whisper JSON) are not useful outputs for a
   // sync pass — default those to SRT; otherwise keep the input format.
-  let output = if matches!(wrong, subtitler::model::SubtitleFile::Whisper(_)) && args.to.is_none() {
-    wrong.to_string_with_format(&subtitler::model::Format::Srt)
-  } else if let Some(to) = args.to {
-    wrong.to_string_with_format(&subtitler::model::Format::from(&to))
-  } else {
-    wrong.to_string()
+  let output = match args.to {
+    Some(to) => wrong.to_string_with_format(&Format::from(&to)),
+    #[cfg(all(feature = "whisper", feature = "srt"))]
+    None if matches!(wrong, SubtitleFile::Whisper(_)) => wrong.to_string_with_format(&Format::Srt),
+    None => wrong.to_string(),
   };
   if output_path == "-" {
     print!("{output}");

@@ -1,6 +1,7 @@
 #[cfg(feature = "ass")]
 pub mod ass;
 pub mod config;
+pub mod conversion;
 #[cfg(feature = "dfxp")]
 pub mod dfxp;
 #[cfg(feature = "ebu_stl")]

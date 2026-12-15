@@ -336,6 +336,13 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
+  /// List compiled format capabilities
+  Capabilities {
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    format: Option<Format>,
+  },
   /// Parse and display subtitles
   Parse(ParseArgs),
 
@@ -388,6 +395,15 @@ pub struct ParseArgs {
 /// Convert between subtitle formats.
 #[derive(clap::Args)]
 pub struct ConvertArgs {
+  /// Report conversion losses to stderr
+  #[arg(long)]
+  pub report: bool,
+  /// Refuse lossy or unverified conversions
+  #[arg(long)]
+  pub strict: bool,
+  /// Print the conversion report as JSON to stdout
+  #[arg(long)]
+  pub json: bool,
   /// Source file path (use "-" for stdin) or URL
   pub input: String,
 
