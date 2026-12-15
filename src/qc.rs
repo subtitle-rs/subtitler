@@ -85,36 +85,37 @@ pub fn evaluate(file: &SubtitleFile, rules: &Rules) -> anyhow::Result<Report> {
   );
   let subs = file.subtitles();
   let mut effective = rules.clone();
-  let mut issues = if let Some(g) = &mut effective.guideline {
-    g.max_cps = rules.max_cps;
-    g.max_chars_per_line = rules.max_chars;
-    g.min_gap_ms = rules.min_gap_ms;
-    file.validate_guideline(g)
-  } else {
-    file.validate_extended(rules.max_chars, u64::MAX, rules.max_cps)
+  // Use the same per-line and minimum-gap rules even without a preset.
+  // Keep the legacy validate_extended API's per-cue semantics separate.
+  let mut fallback = Guideline {
+    name: String::new(),
+    max_lines: 0,
+    min_duration_ms: 0,
+    max_duration_ms: 0,
+    max_cps: 0.,
+    max_chars_per_line: 0,
+    min_gap_ms: 0,
   };
-  // Match guideline ordering without changing the caller's cue indices.
-  let mut order: Vec<_> = (0..subs.len()).collect();
-  order.sort_by_key(|&i| (subs[i].start, subs[i].end));
-  for pair in order.windows(2) {
-    let (previous, current) = (pair[0], pair[1]);
-    let Some(gap_ms) = subs[current].start.checked_sub(subs[previous].end) else {
-      continue;
-    };
-    if rules.max_gap_ms.is_some_and(|max| gap_ms > max) {
-      issues.push(TooLongGap {
-        index: current,
-        prev_end: subs[previous].end,
-        curr_start: subs[current].start,
-        gap_ms,
-      })
-    }
-    if rules.guideline.is_none() && gap_ms < rules.min_gap_ms {
-      issues.push(TooShortGap {
-        index: current,
-        gap_ms,
-        min_gap_ms: rules.min_gap_ms,
-      })
+  let guideline = effective.guideline.as_mut().unwrap_or(&mut fallback);
+  guideline.max_cps = rules.max_cps;
+  guideline.max_chars_per_line = rules.max_chars;
+  guideline.min_gap_ms = rules.min_gap_ms;
+  let mut issues = file.validate_guideline(guideline);
+  if let Some(max_gap) = rules.max_gap_ms {
+    // Match guideline ordering without changing the caller's cue indices.
+    let mut order: Vec<_> = (0..subs.len()).collect();
+    order.sort_by_key(|&i| (subs[i].start, subs[i].end));
+    for pair in order.windows(2) {
+      let (previous, current) = (pair[0], pair[1]);
+      let gap_ms = subs[current].start.saturating_sub(subs[previous].end);
+      if gap_ms > max_gap {
+        issues.push(TooLongGap {
+          index: current,
+          prev_end: subs[previous].end,
+          curr_start: subs[current].start,
+          gap_ms,
+        })
+      }
     }
   }
   let mut findings = Vec::new();

@@ -457,7 +457,7 @@ pub struct ValidateArgs {
   /// Input file path or URL
   pub input: String,
 
-  /// Maximum characters per subtitle line
+  /// Character limit per line with --qc or --guideline, per cue otherwise
   #[arg(long)]
   pub max_chars: Option<usize>,
 
@@ -469,9 +469,8 @@ pub struct ValidateArgs {
   #[arg(long)]
   pub max_cps: Option<f64>,
 
-  /// Validate against a broadcaster guideline preset (replaces the
-  /// --max-chars/--max-gap/--max-cps thresholds with the preset's
-  /// published rule set, incl. duration bounds and minimum gap)
+  /// Use a broadcaster preset. With --qc, explicit thresholds override
+  /// the preset. Without --qc, the preset replaces custom thresholds.
   #[arg(long, value_enum)]
   pub guideline: Option<GuidelinePreset>,
 

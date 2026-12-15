@@ -113,3 +113,25 @@ fn shot_lookup_matches_guard_intersections() {
     .collect();
   assert_eq!(cuts, vec![(1, 2000), (1, 3000)]);
 }
+
+#[test]
+fn per_line_limit_is_identical_with_or_without_preset() {
+  for guideline in [None, Some(subtitler::GuidelinePreset::Netflix.guideline())] {
+    for (text, longest) in [("12345\n你好世界", None), ("abc\n你好世界12", Some(6))] {
+      let file = SubtitleFile::Srt(vec![Subtitle::new(0, 2000, text)]);
+      let config = Rules {
+        guideline: guideline.clone(),
+        max_chars: 5,
+        shots: None,
+        ..rules()
+      };
+      let report = evaluate(&file, &config).unwrap();
+      assert_eq!(report.findings.len(), usize::from(longest.is_some()));
+      if let Some(chars) = longest {
+        let finding = &report.findings[0];
+        assert_eq!(finding.rule, "LONG_TEXT");
+        assert_eq!(finding.details["TextTooLong"]["chars"], chars);
+      }
+    }
+  }
+}

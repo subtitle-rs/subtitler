@@ -25,6 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- QC now checks the longest line with or without a guideline preset. Legacy validation keeps its original limits.
 - Audited conversion reports SRT coordinates, unconsumed lines, and ambiguous SBV records. Best-effort keeps native SBV continuation lines and strict mode rejects them before writing.
 - Fixed SubViewer-only and SAMI + SRT builds. Audit SAMI class attributes with spaces around the equals sign. Removed the EBU STL position claim because the writer uses fixed placement.
 
