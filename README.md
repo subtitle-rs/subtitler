@@ -31,6 +31,8 @@ Use `--dry-run` to preview conversion without writing subtitles. Pass `--to`
 or specify a destination for format inference. Add `--strict` to fail the
 preview on a loss or incomplete audit. Reports include input and output cue
 counts and exact matches for text and timing after any requested shift.
+See [reading a conversion report](docs/CONVERSION_REPORT.md) for tested
+examples and the distinction between source precision and output timing.
 
 Use `--report` for a human summary on stderr. When writing with `--json`, choose a file
 destination so stdout can carry the report. Strict mode refuses dropped,
