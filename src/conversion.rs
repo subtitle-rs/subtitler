@@ -88,7 +88,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "spruce")]
     Capability {
@@ -97,7 +97,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "subviewer")]
     Capability {
@@ -124,7 +124,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &[],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "lrc")]
     Capability {
@@ -133,7 +133,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "centiseconds",
       document_features: &["multi_timestamp"],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "sami")]
     Capability {
@@ -151,7 +151,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "scc")]
     Capability {
@@ -196,7 +196,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &["words"],
-      audit: "partial",
+      audit: "conditional",
     },
   ]
 }
@@ -234,13 +234,33 @@ impl Report {
     let pos = self
       .entries
       .iter()
-      .position(|e| e.feature == feature && e.result == result)
+      .position(|e| {
+        e.feature == feature && e.result == result && (e.unit == "document") == (index == 0)
+      })
       .unwrap_or_else(|| {
         self.entries.push(Entry {
           stage: match feature {
-            "whitespace" | "source_markup" | "document" | "header" | "binary_metadata" | "note"
-            | "region" | "ruby" | "language" | "class" | "fonts" | "metadata" | "words"
-            | "style_section" | "style_block" | "unknown_section" | "profile" => "projection",
+            "whitespace"
+            | "source_markup"
+            | "document"
+            | "header"
+            | "binary_metadata"
+            | "note"
+            | "region"
+            | "ruby"
+            | "language"
+            | "class"
+            | "fonts"
+            | "metadata"
+            | "words"
+            | "style_section"
+            | "style_block"
+            | "unknown_section"
+            | "profile"
+            | "source_precision"
+            | "segment_metadata"
+            | "transcript_metadata"
+            | "word_grouping" => "projection",
             "shift_clipping" | "inline_timestamp" => "edit",
             _ => "output",
           }
@@ -280,7 +300,106 @@ pub enum ConversionError {
   Input(#[from] anyhow::Error),
 }
 
-fn inspect_source(input: &[u8], r: &mut Report) -> anyhow::Result<()> {
+#[cfg(any(
+  feature = "microdvd",
+  feature = "mpl2",
+  feature = "spruce",
+  feature = "sbv",
+  feature = "lrc"
+))]
+// Compare the entire source with a reconstruction from cues only. Using
+// file.to_string() here would replay cached headers and hide projection loss.
+fn matches_plain_source(text: &str, file: &SubtitleFile, format: Format) -> bool {
+  let subs = file.subtitles();
+  let canonical: String = match format {
+    #[cfg(feature = "microdvd")]
+    Format::MicroDvd => crate::microdvd::to_string(subs, None),
+    #[cfg(feature = "mpl2")]
+    Format::Mpl2 => crate::mpl2::to_string(subs, None),
+    #[cfg(feature = "spruce")]
+    Format::Spruce => crate::spruce::to_string(subs, None),
+    #[cfg(feature = "lrc")]
+    Format::Lrc => crate::lrc::to_string(subs),
+    #[cfg(feature = "sbv")]
+    Format::Sbv => crate::sbv::to_string(subs),
+    #[allow(unreachable_patterns)]
+    _ => return false,
+  };
+  let lines = text.lines().filter(|line| !line.is_empty());
+  #[cfg(feature = "spruce")]
+  if format == Format::Spruce && lines.clone().next() != Some("$TapeOffset = FALSE") {
+    return lines.eq(canonical.lines().skip(2));
+  }
+  #[cfg(feature = "sbv")]
+  if format == Format::Sbv {
+    let mut lines = lines;
+    for line in canonical.lines() {
+      let Some(source) = lines.next() else {
+        return false;
+      };
+      if line == source {
+        continue;
+      }
+      let Some((_, end)) = line.split_once(',') else {
+        return false;
+      };
+      let Some((_, payload)) = end.split_once(',') else {
+        return false;
+      };
+      if source != &line[..line.len() - payload.len() - 1] || lines.next() != Some(payload) {
+        return false;
+      }
+    }
+    return lines.next().is_none();
+  }
+  lines.eq(canonical.lines().filter(|line| !line.is_empty()))
+}
+
+#[cfg(feature = "whisper")]
+fn inspect_whisper(text: &str, r: &mut Report) -> anyhow::Result<()> {
+  let json: serde_json::Value = serde_json::from_str(text)?;
+  let root = json
+    .as_object()
+    .ok_or_else(|| anyhow::anyhow!("expected Whisper object"))?;
+  for key in root.keys() {
+    match key.as_str() {
+      "segments" if !r.from_words => (),
+      "language" => r.record("language", "unverified", 0),
+      "words" => r.record("words", "unverified", 0),
+      _ => r.record("transcript_metadata", "unverified", 0),
+    }
+  }
+  if r.from_words {
+    r.record("word_grouping", "unverified", 0);
+    return Ok(());
+  }
+  if let Some(segments) = json["segments"].as_array() {
+    for (i, segment) in segments.iter().enumerate() {
+      if let Some(fields) = segment.as_object() {
+        if fields.contains_key("words") {
+          r.record("words", "unverified", i + 1)
+        }
+        if fields
+          .keys()
+          .any(|k| !matches!(k.as_str(), "start" | "end" | "text" | "words"))
+        {
+          r.record("segment_metadata", "unverified", i + 1)
+        }
+      }
+      if ["start", "end"].iter().any(|&key| {
+        let seconds = segment[key].as_f64().unwrap_or(-1.);
+        seconds < 0.
+          || seconds * 1000. >= u64::MAX as f64
+          || (seconds * 1000.).round() / 1000. != seconds
+      }) {
+        r.record("source_precision", "approximated", i + 1)
+      }
+    }
+  }
+  Ok(())
+}
+
+fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow::Result<()> {
   #[cfg(feature = "ebu_stl")]
   if r.from == Format::EbuStl {
     r.record("binary_metadata", "unverified", 0);
@@ -297,6 +416,20 @@ fn inspect_source(input: &[u8], r: &mut Report) -> anyhow::Result<()> {
         r.record("source_markup", "unverified", i + 1)
       }
     }
+    return Ok(());
+  }
+  #[cfg(feature = "whisper")]
+  if r.from == Format::Whisper {
+    return inspect_whisper(&text, r);
+  }
+  #[cfg(any(
+    feature = "microdvd",
+    feature = "mpl2",
+    feature = "spruce",
+    feature = "sbv",
+    feature = "lrc"
+  ))]
+  if matches_plain_source(&text, _file, r.from) {
     return Ok(());
   }
   r.record("document", "unverified", 0);
@@ -348,17 +481,6 @@ fn inspect_source(input: &[u8], r: &mut Report) -> anyhow::Result<()> {
     }
     if doc.header.is_some() {
       r.record("metadata", "unverified", 0)
-    }
-  }
-  #[cfg(feature = "whisper")]
-  if r.from == Format::Whisper {
-    let json: serde_json::Value = serde_json::from_str(&text)?;
-    if json.get("words").is_some()
-      || json["segments"]
-        .as_array()
-        .is_some_and(|xs| xs.iter().any(|x| x.get("words").is_some()))
-    {
-      r.record("words", "unverified", 0)
     }
   }
   drop(text);
@@ -530,7 +652,7 @@ pub fn convert_with_report(
     });
   }
   if !projected {
-    inspect_source(input, &mut r)?;
+    inspect_source(input, &file, &mut r)?;
   }
   if file.subtitles().is_empty() {
     r.record("empty_input", "unverified", 0)

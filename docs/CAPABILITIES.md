@@ -8,20 +8,20 @@ Srt | milliseconds | inline_style | generated_index | timing, guideline | plain 
 Vtt | milliseconds | note, style, region, identifier, ruby, language, voice | settings, generated_identifier | timing, guideline | plain cues
 Ass | centiseconds | style, fonts, override, metadata, karaoke, position | style, actor, fonts, metadata | timing, guideline | partial
 Ssa | centiseconds | style, metadata | ass_compatibility_writer | timing, guideline | partial
-MicroDvd | frames |  | fps_header | timing, guideline | partial
-Spruce | frames |  |  | timing, guideline | partial
+MicroDvd | frames |  | fps_header | timing, guideline | conditional
+Spruce | frames |  |  | timing, guideline | conditional
 SubViewer | centiseconds | header | header | timing, guideline | partial
 Ttml | milliseconds | style, position, profile, language | style, position | timing, guideline, imsc_text_subset | partial
-Sbv | milliseconds |  |  | timing, guideline | partial
-Lrc | centiseconds | multi_timestamp | karaoke | timing, guideline | partial
+Sbv | milliseconds |  |  | timing, guideline | conditional
+Lrc | centiseconds | multi_timestamp | karaoke | timing, guideline | conditional
 Sami | milliseconds | header | header | timing, guideline | partial
-Mpl2 | frames |  |  | timing, guideline | partial
+Mpl2 | frames |  |  | timing, guideline | conditional
 Scc | frames |  | drop_frame | timing, guideline | partial
 EbuStl | frames |  | binary | timing, guideline | partial
 Dfxp | milliseconds | style, position, namespace | style, position, namespace | timing, guideline, imsc_text_subset | partial
 Itt | milliseconds | style, position, profile | style, position, profile | timing, guideline, imsc_text_subset | partial
-Whisper | milliseconds | words | segments | timing, guideline | partial
+Whisper | milliseconds | words | segments | timing, guideline | conditional
 
-Plain cues are checked by reading the emitted bytes. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.
+Plain cues are checked by reading the emitted bytes. Conditional audits verify reconstructed plain lines (SBV, MicroDVD, MPL2, Spruce and LRC) or segment-only Whisper with millisecond timestamps. Additional source data can prevent verification. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.
 
 The matrix_reports test in tests/trusted.rs exercises all compiled pairs with one synthetic cue. It checks report serialization and selected losses. It does not establish full feature fidelity.
