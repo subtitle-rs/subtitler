@@ -7,10 +7,14 @@
 - CLI conversion now writes EBU STL as bytes. Use `conversion::render_bytes`
   in Rust for binary output. The legacy string API cannot represent arbitrary
   bytes. CLI conversion shifts now update grouped LRC timestamps.
-- Any of `--report`, `--json` or `--strict` enables the audited path. Unedited
+- Any of `--dry-run`, `--report`, `--json` or `--strict` enables the audited path. Unedited
   same-format conversions return the original bytes after parsing. Custom
   `--fps` is unsupported in this path. SSA generation uses the ASS writer,
   which counts as an approximation.
+- Report schema 1 adds `evidence`. The exact counts compare decoded cue text
+  and requested millisecond timing independently. If cue counts differ, no
+  ordinal comparisons are attempted. A null output count indicates that
+  re-parsing failed. Unedited byte copies count all parsed cues as exact.
 - Report schema 1 lists exceptions by feature, stage and result. Counts use
   the indicated unit. Examples are one-based source positions, capped at
   three per entry. Document-wide findings have no position. The complete

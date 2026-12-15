@@ -215,8 +215,29 @@ pub struct Entry {
   pub count: usize,
   pub examples: Vec<usize>,
 }
+/// Counts compare cue text and millisecond endpoints after requested edits.
+/// A missing output count indicates that the output could not be parsed.
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Evidence {
+  pub input_cues: usize,
+  pub output_cues: Option<usize>,
+  pub exact_text: usize,
+  pub exact_timing: usize,
+}
+impl Evidence {
+  fn identical(n: usize) -> Self {
+    Self {
+      input_cues: n,
+      output_cues: Some(n),
+      exact_text: n,
+      exact_timing: n,
+    }
+  }
+}
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Report {
+  #[serde(default)]
+  pub evidence: Evidence,
   pub schema_version: u8,
   pub from: Format,
   pub to: Format,
@@ -581,6 +602,7 @@ pub fn convert_with_report(
 ) -> Result<ConversionOutcome, ConversionError> {
   let mut r = Report {
     schema_version: 1,
+    evidence: Evidence::default(),
     from,
     to,
     complete: true,
@@ -594,6 +616,7 @@ pub fn convert_with_report(
     let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
     let mut doc = crate::vtt::parse_document(&text)?;
     if to == from {
+      r.evidence = Evidence::identical(doc.cues.len());
       let delta = opts.shift.unwrap_or_default();
       if delta == 0 {
         return finish(input.to_vec(), r, opts.strict);
@@ -615,7 +638,11 @@ pub fn convert_with_report(
         }
       }
       let output = crate::vtt::to_string_document(&doc);
-      if crate::vtt::parse_document(&output)? != doc {
+      let reparsed = crate::vtt::parse_document(&output)?;
+      if reparsed != doc {
+        r.evidence.output_cues = Some(reparsed.cues.len());
+        r.evidence.exact_text = 0;
+        r.evidence.exact_timing = 0;
         r.record("document", "unverified", 0)
       }
       return finish(output.into_bytes(), r, opts.strict);
@@ -645,7 +672,9 @@ pub fn convert_with_report(
   } else {
     parse_bytes_as(input, from).map_err(anyhow::Error::from)?
   };
+  r.evidence.input_cues = file.subtitles().len();
   if from == to && !opts.from_words && opts.shift.unwrap_or_default() == 0 {
+    r.evidence = Evidence::identical(file.subtitles().len());
     return Ok(ConversionOutcome {
       output: input.to_vec(),
       report: r,
@@ -672,14 +701,16 @@ pub fn convert_with_report(
   let output = render_bytes(&file, to);
   if let Ok(decoded) = parse_bytes_as(&output, to) {
     let actual = decoded.subtitles();
+    r.evidence.output_cues = Some(actual.len());
     if actual.len() != file.subtitles().len() {
-      r.record("cue_count", "unverified", 0)
+      // A dropped middle cue invalidates ordinal correspondence for all
+      // following cues. Do not invent changes by zipping misaligned lists.
+      r.record("cue_count", "unverified", 0);
+      return finish(output, r, opts.strict);
     }
-    for (i, a) in file.subtitles().iter().enumerate() {
-      let Some(b) = actual.get(i) else {
-        r.record("cue", "dropped", i + 1);
-        continue;
-      };
+    for (i, (a, b)) in file.subtitles().iter().zip(actual).enumerate() {
+      r.evidence.exact_text += usize::from(a.text == b.text);
+      r.evidence.exact_timing += usize::from((a.start, a.end) == (b.start, b.end));
       if (a.start, a.end) != (b.start, b.end) {
         r.record("timing", "approximated", i + 1)
       }

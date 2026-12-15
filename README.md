@@ -21,12 +21,18 @@
 ```sh
 subtitler capabilities --format vtt --json
 subtitler convert input.vtt output.srt --report
-subtitler convert input.ass output.srt --strict --json
+subtitler convert input.vtt --to srt --dry-run --json
+subtitler convert input.sbv output.srt --strict --json
 subtitler validate input.srt --qc --guideline netflix --min-gap 100 --json
 subtitler validate input.srt --qc --shot-changes cuts.edl --shot-fps 25 --json
 ```
 
-Use `--report` for a human summary on stderr. With `--json`, choose a file
+Use `--dry-run` to preview conversion without writing subtitles. Pass `--to`
+or specify a destination for format inference. Add `--strict` to fail the
+preview on a loss or incomplete audit. Reports include input and output cue
+counts and exact matches for text and timing after any requested shift.
+
+Use `--report` for a human summary on stderr. When writing with `--json`, choose a file
 destination so stdout can carry the report. Strict mode refuses dropped,
 approximated or unverified features before opening the destination. It also
 rejects partial source audits. See the [capability matrix](docs/CAPABILITIES.md)

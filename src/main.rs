@@ -257,20 +257,22 @@ async fn cmd_parse(args: cli::ParseArgs) -> AnyResult<()> {
 }
 
 async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
-  if args.json && args.output == "-" {
+  let audit = args.dry_run || args.json || args.strict || args.report;
+  let dest = args.output.as_deref().unwrap_or("");
+  if !args.dry_run && args.json && dest == "-" {
     anyhow::bail!("--json requires a file destination")
   }
-  if (args.json || args.report || args.strict) && args.fps.is_some() {
+  if audit && args.fps.is_some() {
     anyhow::bail!("custom FPS is not supported in audited conversion")
   }
+  let to = resolve_output_format(dest, args.to)?;
   let (data, ext) = read_input(&args.input).await?;
   let from = resolve_format(&data, args.from.or(ext))
     .ok_or_else(|| anyhow::anyhow!("Cannot detect source format. Use --from to specify."))?;
-  let to = resolve_output_format(&args.output, args.to)?;
 
   use subtitler::conversion::{ConversionError, ConvertOptions, convert_with_report, render_bytes};
   let target_fmt = Format::from(&to);
-  let output = if args.report || args.strict || args.json {
+  let output = if audit {
     let opts = ConvertOptions {
       strict: args.strict,
       shift: args.shift,
@@ -288,6 +290,15 @@ async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
         "Conversion {:?} -> {:?}, complete={}, rejected={}",
         report.from, report.to, report.complete, report.rejected
       );
+      let ev = &report.evidence;
+      eprintln!(
+        "Input cues {}, output cues {}, exact text {}, exact timing {}",
+        ev.input_cues,
+        ev.output_cues
+          .map_or_else(|| "unknown".to_owned(), |n| n.to_string()),
+        ev.exact_text,
+        ev.exact_timing
+      );
       for e in &report.entries {
         eprintln!(
           "{} {} ({}), examples {:?}",
@@ -297,6 +308,9 @@ async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
     }
     if report.rejected {
       anyhow::bail!("strict conversion refused")
+    }
+    if args.dry_run {
+      return Ok(());
     }
     bytes
   } else {
@@ -326,11 +340,11 @@ async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
 
     render_bytes(&file, target_fmt)
   };
-  if args.output == "-" {
+  if dest == "-" {
     std::io::Write::write_all(&mut std::io::stdout().lock(), &output)?;
   } else {
-    tokio::fs::write(&args.output, &output).await?;
-    eprintln!("Converted: {} -> {} ({})", args.input, args.output, to);
+    tokio::fs::write(dest, &output).await?;
+    eprintln!("Converted: {} -> {} ({})", args.input, dest, to);
   }
   Ok(())
 }

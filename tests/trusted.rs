@@ -250,3 +250,30 @@ fn lrc_cli_retains_grouped_timestamps() {
     );
   }
 }
+#[test]
+fn dry_run_reports_without_writing() {
+  let dir = tempfile::tempdir().unwrap();
+  let src = dir.path().join("a.vtt");
+  let dst = dir.path().join("a.srt");
+  std::fs::write(&src, VTT).unwrap();
+  let run = |args: &[&str]| {
+    Command::new(env!("CARGO_BIN_EXE_subtitler"))
+      .arg("convert")
+      .arg(&src)
+      .args(["--dry-run", "--json"])
+      .args(args)
+      .output()
+      .unwrap()
+  };
+  let preview = run(&["--to", "srt"]);
+  assert!(preview.status.success());
+  let r: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+  assert_eq!(r["evidence"]["input_cues"], 1);
+  assert_eq!(r["evidence"]["output_cues"], 1);
+  assert_eq!(r["evidence"]["exact_timing"], 1);
+  assert!(run(&[dst.to_str().unwrap()]).status.success());
+  assert!(!dst.exists());
+  std::fs::write(&dst, "keep").unwrap();
+  assert!(!run(&[dst.to_str().unwrap(), "--strict"]).status.success());
+  assert_eq!(std::fs::read_to_string(dst).unwrap(), "keep");
+}

@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Added format capabilities and opt-in conversion reports with strict refusal of losses and unverified projections.
+- Added `convert --dry-run` for previews without file writes and exact text/timing counts in conversion reports.
 - Strict conversion accepts verified plain SBV, MicroDVD, MPL2, Spruce, LRC and segment-only Whisper sources. Whisper submillisecond rounding is reported.
 - Added read-only QC reports with guideline overrides, minimum gaps and shot guards.
 - Added a reproducible six-case synthetic sync benchmark with CI verification.

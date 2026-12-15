@@ -395,6 +395,9 @@ pub struct ParseArgs {
 /// Convert between subtitle formats.
 #[derive(clap::Args)]
 pub struct ConvertArgs {
+  /// Audit conversion in memory without writing subtitles. Use --to if omitting output.
+  #[arg(long)]
+  pub dry_run: bool,
   /// Report conversion losses to stderr
   #[arg(long)]
   pub report: bool,
@@ -408,7 +411,8 @@ pub struct ConvertArgs {
   pub input: String,
 
   /// Destination file path (use "-" for stdout)
-  pub output: String,
+  #[arg(required_unless_present = "dry_run")]
+  pub output: Option<String>,
 
   /// Source format (auto-detect if not specified)
   #[arg(short, long)]
