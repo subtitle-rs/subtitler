@@ -62,6 +62,7 @@ fn main() -> anyhow::Result<()> {
         );
       }
     }
+    #[allow(unreachable_patterns)] // SAMI-only builds have no other variant.
     _ => println!("Unexpected format"),
   }
 

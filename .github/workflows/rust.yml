@@ -128,6 +128,12 @@ jobs:
         with:
           components: clippy
       - run: cargo clippy ${{ matrix.targets }} ${{ matrix.features }} -- -D warnings
+      - name: Check individual format features with shared build cache
+        if: matrix.features == ''
+        run: |
+          for format in srt vtt ass ssa microdvd subviewer ttml sbv lrc sami mpl2 scc ebu_stl dfxp itt spruce whisper; do
+            cargo clippy --no-default-features --features "$format" --all-targets -- -D warnings
+          done
 
   bench:
     if: github.event_name == 'schedule' || contains(github.event.head_commit.message, '[bench]')

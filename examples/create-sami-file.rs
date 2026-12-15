@@ -67,6 +67,7 @@ fn main() -> anyhow::Result<()> {
   // Verify by re-parsing
   println!("\n=== Verification ===");
   let parsed = subtitler::sami::parse_content(&output)?;
+  #[allow(irrefutable_let_patterns)] // SAMI-only builds have no other variant.
   if let subtitler::model::SubtitleFile::Sami(data) = parsed {
     println!("✓ Successfully parsed {} subtitles", data.subtitles.len());
     println!("✓ Styles found: {}", data.styles.len());

@@ -352,6 +352,7 @@ mod tests {
 </SAMI>"#;
 
     let file = parse_content(content).unwrap();
+    #[allow(irrefutable_let_patterns)] // Single-format builds have only one variant.
     if let SubtitleFile::Sami(data) = file {
       assert_eq!(data.subtitles.len(), 2);
       assert_eq!(data.subtitles[0].start, 1000);
@@ -373,6 +374,7 @@ mod tests {
     let file = parse_content(content).unwrap();
     let subs = match &file {
       SubtitleFile::Sami(data) => &data.subtitles,
+      #[allow(unreachable_patterns)] // Single-format builds have only one variant.
       _ => panic!("Expected Sami variant"),
     };
     let output = to_string(subs, None);
@@ -396,6 +398,7 @@ mod tests {
 </Body>
 </SAMI>"#;
     let file = parse_content(content).unwrap();
+    #[allow(irrefutable_let_patterns)] // Single-format builds have only one variant.
     if let SubtitleFile::Sami(data) = file {
       assert_eq!(data.subtitles[0].end, 5000, "第一条 end 应为下一条的 start");
       assert_eq!(
@@ -420,6 +423,7 @@ mod tests {
 </BODY>
 </SAMI>"#;
     let file = parse_content(content).unwrap();
+    #[allow(irrefutable_let_patterns)] // Single-format builds have only one variant.
     if let SubtitleFile::Sami(data) = file {
       assert_eq!(
         data.subtitles.len(),

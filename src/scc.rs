@@ -527,6 +527,7 @@ mod tests {
 "#;
 
     let file = parse_content(content).unwrap();
+    #[allow(irrefutable_let_patterns)] // Single-format builds have only one variant.
     if let SubtitleFile::Scc(data) = file {
       // Check that structure is valid
       assert!(data.drop_frame);

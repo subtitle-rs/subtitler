@@ -249,6 +249,7 @@ impl SubtitleFormat for SubtitleFile {
       Format::MicroDvd => {
         let fps = match self {
           SubtitleFile::MicroDvd { fps, .. } => Some(*fps),
+          #[allow(unreachable_patterns)] // Single-format builds have only one variant.
           _ => None,
         };
         match fps {
@@ -273,6 +274,7 @@ impl SubtitleFormat for SubtitleFile {
       Format::SubViewer => {
         let header = match self {
           SubtitleFile::SubViewer { header, .. } => header.as_deref(),
+          #[allow(unreachable_patterns)] // Single-format builds have only one variant.
           _ => None,
         };
         crate::subviewer::to_string(subs, header)
@@ -291,12 +293,14 @@ impl SubtitleFormat for SubtitleFile {
       #[cfg(feature = "lrc")]
       Format::Lrc => match self {
         SubtitleFile::Lrc { data, .. } => data.render(),
+        #[allow(unreachable_patterns)] // Single-format builds have only one variant.
         _ => crate::lrc::to_string(subs),
       },
       #[cfg(feature = "sami")]
       Format::Sami => {
         let header = match self {
           SubtitleFile::Sami(data) => data.header.as_deref(),
+          #[allow(unreachable_patterns)] // Single-format builds have only one variant.
           _ => None,
         };
         crate::sami::to_string(subs, header)
@@ -307,6 +311,7 @@ impl SubtitleFormat for SubtitleFile {
       Format::Scc => {
         let drop_frame = match self {
           SubtitleFile::Scc(data) => data.drop_frame,
+          #[allow(unreachable_patterns)] // Single-format builds have only one variant.
           _ => true,
         };
         crate::scc::to_string(subs, drop_frame)

@@ -17,7 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - QC evaluates gaps chronologically while preserving original cue indices and skips non-intersecting shot guards with a binary search.
-
+- Added individual format Clippy checks to CI and fixed single-variant builds for MicroDVD, SubViewer, SAMI, LRC and SCC.
 - CLI convert writes native EBU STL bytes and shifts grouped LRC timestamps. Fixed CLI compilation without TTML-family and Whisper features.
 
 ## [2.14.0] - 2026-12-15
