@@ -111,3 +111,56 @@ fn matrix_reports() {
     }
   }
 }
+#[test]
+fn rich_vtt_shift_keeps_document() {
+  use subtitler::{Format::*, conversion::*};
+  let input = VTT.replace("NOTE x", "STYLE\n::cue {color: lime}\n\nNOTE x");
+  let opts = ConvertOptions {
+    strict: true,
+    shift: Some(250),
+    from_words: false,
+  };
+  let out = convert_with_report(input.as_bytes(), Vtt, Vtt, &opts).unwrap();
+  let doc = subtitler::vtt::parse_document(std::str::from_utf8(&out.output).unwrap()).unwrap();
+  assert_eq!(doc.blocks.len(), 2);
+  assert_eq!(doc.cues[0].start, 1250);
+  assert_eq!(doc.cues[0].id.as_deref(), Some("id"));
+  assert!(doc.cues[0].text.contains("<ruby>"));
+}
+#[test]
+fn nonsequential_indexes_reported() {
+  use subtitler::{Format::*, conversion::*};
+  let input = b"99\n00:00:01,000 --> 00:00:02,000\nHello\n";
+  let out = convert_with_report(input, Srt, Vtt, &Default::default()).unwrap();
+  assert!(out.report.entries.iter().any(|e| e.feature == "identifier"));
+}
+#[test]
+fn json_stdout_conflict_and_empty_qc() {
+  let dir = tempfile::tempdir().unwrap();
+  let src = dir.path().join("a.srt");
+  std::fs::write(&src, "1\n00:00:01,000 --> 00:00:03,000\nHello\n").unwrap();
+  let out = Command::new(env!("CARGO_BIN_EXE_subtitler"))
+    .arg("convert")
+    .arg(&src)
+    .args(["-", "--json", "--to", "vtt"])
+    .output()
+    .unwrap();
+  assert!(!out.status.success() && out.stdout.is_empty());
+  let out = Command::new(env!("CARGO_BIN_EXE_subtitler"))
+    .arg("validate")
+    .arg(src)
+    .args([
+      "--qc",
+      "--json",
+      "--guideline",
+      "netflix",
+      "--min-gap",
+      "150",
+    ])
+    .output()
+    .unwrap();
+  assert!(out.status.success());
+  let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+  assert_eq!(r["findings"], serde_json::json!([]));
+  assert_eq!(r["rules"]["guideline"]["min_gap_ms"], 150);
+}

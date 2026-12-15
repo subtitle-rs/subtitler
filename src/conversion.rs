@@ -14,6 +14,7 @@ pub fn render_bytes(file: &SubtitleFile, to: Format) -> Vec<u8> {
 pub struct Capability {
   pub format: Format,
   pub timing: &'static str,
+  /// Selected source features. Absence means no claim.
   pub document_features: &'static [&'static str],
   pub audit: &'static str,
 }
@@ -24,7 +25,7 @@ pub fn capabilities() -> Vec<Capability> {
     Capability {
       format: Srt,
       timing: "milliseconds",
-      document_features: &[],
+      document_features: &["inline_style"],
       audit: "plain cues",
     },
     #[cfg(feature = "vtt")]
@@ -46,7 +47,9 @@ pub fn capabilities() -> Vec<Capability> {
     Capability {
       format: Ass,
       timing: "centiseconds",
-      document_features: &["style", "fonts", "override", "metadata"],
+      document_features: &[
+        "style", "fonts", "override", "metadata", "karaoke", "position",
+      ],
       audit: "partial",
     },
     #[cfg(feature = "ssa")]
@@ -74,7 +77,7 @@ pub fn capabilities() -> Vec<Capability> {
     Capability {
       format: SubViewer,
       timing: "centiseconds",
-      document_features: &[],
+      document_features: &["header"],
       audit: "partial",
     },
     #[cfg(feature = "ttml")]
@@ -102,7 +105,7 @@ pub fn capabilities() -> Vec<Capability> {
     Capability {
       format: Sami,
       timing: "milliseconds",
-      document_features: &[],
+      document_features: &["header"],
       audit: "partial",
     },
     #[cfg(feature = "mpl2")]
@@ -130,14 +133,14 @@ pub fn capabilities() -> Vec<Capability> {
     Capability {
       format: Dfxp,
       timing: "milliseconds",
-      document_features: &[],
+      document_features: &["style", "position", "namespace"],
       audit: "partial",
     },
     #[cfg(feature = "itt")]
     Capability {
       format: Itt,
       timing: "milliseconds",
-      document_features: &[],
+      document_features: &["style", "position", "profile"],
       audit: "partial",
     },
     #[cfg(feature = "whisper")]
@@ -157,6 +160,8 @@ pub struct ConvertOptions {
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
+  pub stage: String,
+  pub unit: String,
   pub feature: String,
   pub result: String,
   pub count: usize,
@@ -184,6 +189,22 @@ impl Report {
       .position(|e| e.feature == feature && e.result == result)
       .unwrap_or_else(|| {
         self.entries.push(Entry {
+          stage: match feature {
+            "whitespace" | "source_markup" | "document" | "header" | "binary_metadata" | "note"
+            | "region" | "ruby" | "language" | "class" | "fonts" | "metadata" | "words"
+            | "style_section" | "style_block" | "unknown_section" | "profile" => "projection",
+            "shift_clipping" | "inline_timestamp" => "edit",
+            _ => "output",
+          }
+          .into(),
+          unit: match feature {
+            "whitespace" | "source_markup" => "line",
+            "style_block" | "note" | "region" => "block",
+            "style_section" | "fonts" | "unknown_section" => "section",
+            _ if index == 0 => "document",
+            _ => "cue",
+          }
+          .into(),
           feature: feature.into(),
           result: result.into(),
           count: 0,
@@ -218,59 +239,167 @@ fn inspect_source(input: &[u8], r: &mut Report) -> anyhow::Result<()> {
     return Ok(());
   }
   let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
-  #[cfg(feature = "vtt")]
-  if r.from == Format::Vtt {
-    use crate::vtt::{VttBlock, parse_document};
-    let doc = parse_document(&text)?;
-    if doc.header.as_deref().is_some_and(|h| h.trim() != "WEBVTT") {
-      r.record("header", "dropped", 0)
-    }
-    for (i, b) in doc.blocks.iter().enumerate() {
-      r.record(
-        match b {
-          VttBlock::Note(_) => "note",
-          VttBlock::Style(_) => "style",
-          VttBlock::Region(_) => "region",
-        },
-        "dropped",
-        i + 1,
-      );
-    }
-    for (i, c) in doc.cues.iter().enumerate() {
-      if c.id.is_some() {
-        r.record("identifier", "dropped", i + 1)
-      }
-      for (tag, key) in [
-        ("<ruby", "ruby"),
-        ("<lang", "language"),
-        ("<v ", "voice"),
-        ("<c.", "class"),
-      ] {
-        if c.text.contains(tag) {
-          r.record(key, "unverified", i + 1)
-        }
-      }
-    }
-    return Ok(());
-  }
   #[cfg(feature = "srt")]
   if r.from == Format::Srt {
+    for (i, line) in text.lines().enumerate() {
+      if line.trim() != line && !line.trim().is_empty() {
+        r.record("whitespace", "unverified", i + 1)
+      }
+      if line.contains(['<', '{']) {
+        r.record("source_markup", "unverified", i + 1)
+      }
+    }
     return Ok(());
   }
   r.record("document", "unverified", 0);
-  for (marker, key) in [
-    ("[Fonts]", "fonts"),
-    ("[Script Info]", "metadata"),
-    ("{\\k", "karaoke"),
-    ("xml:lang", "language"),
-    ("<style", "style"),
-    ("\"words\"", "words"),
-  ] {
-    if text.contains(marker) {
-      r.record(key, "unverified", 0)
+  #[cfg(feature = "ass")]
+  if match r.from {
+    Format::Ass => true,
+    #[cfg(feature = "ssa")]
+    Format::Ssa => true,
+    #[allow(unreachable_patterns)]
+    _ => false,
+  } {
+    let doc = crate::ass::AssDocument::parse(&text);
+    for (i, section) in doc.sections.iter().enumerate() {
+      let key = match section.name.to_ascii_lowercase().as_str() {
+        "fonts" => "fonts",
+        "script info" => "metadata",
+        "v4 styles" | "v4+ styles" => "style_section",
+        "events" => continue,
+        _ => "unknown_section",
+      };
+      let result = match r.to {
+        #[cfg(feature = "srt")]
+        Format::Srt => "dropped",
+        #[cfg(feature = "vtt")]
+        Format::Vtt => "dropped",
+        #[allow(unreachable_patterns)]
+        _ => "unverified",
+      };
+      r.record(key, result, i + 1)
     }
   }
+  #[cfg(feature = "ttml")]
+  if match r.from {
+    Format::Ttml => true,
+    #[cfg(feature = "itt")]
+    Format::Itt => true,
+    #[cfg(feature = "dfxp")]
+    Format::Dfxp => true,
+    #[allow(unreachable_patterns)]
+    _ => false,
+  } {
+    let doc = crate::ttml::TtmlDocument::parse(&text)?;
+    for (key, _) in doc.root_attributes {
+      match key.as_str() {
+        "xml:lang" => r.record("language", "unverified", 0),
+        k if k.ends_with("profile") => r.record("profile", "unverified", 0),
+        _ => (),
+      }
+    }
+    if doc.header.is_some() {
+      r.record("metadata", "unverified", 0)
+    }
+  }
+  #[cfg(feature = "whisper")]
+  if r.from == Format::Whisper {
+    let json: serde_json::Value = serde_json::from_str(&text)?;
+    if json.get("words").is_some()
+      || json["segments"]
+        .as_array()
+        .is_some_and(|xs| xs.iter().any(|x| x.get("words").is_some()))
+    {
+      r.record("words", "unverified", 0)
+    }
+  }
+  drop(text);
   Ok(())
+}
+
+#[cfg(feature = "vtt")]
+fn writes_numbers(format: Format) -> bool {
+  match format {
+    Format::Vtt => true,
+    #[cfg(feature = "srt")]
+    Format::Srt => true,
+    #[allow(unreachable_patterns)]
+    _ => false,
+  }
+}
+#[cfg(feature = "vtt")]
+fn inspect_vtt(doc: &crate::vtt::VttDocument, r: &mut Report) {
+  use crate::vtt::VttBlock;
+  if doc.header.as_deref().is_some_and(|h| h.trim() != "WEBVTT") {
+    r.record("header", "dropped", 0)
+  }
+  for (i, b) in doc.blocks.iter().enumerate() {
+    r.record(
+      match b {
+        VttBlock::Note(_) => "note",
+        VttBlock::Style(_) => "style_block",
+        VttBlock::Region(_) => "region",
+      },
+      "dropped",
+      i + 1,
+    );
+  }
+  for (i, c) in doc.cues.iter().enumerate() {
+    if c
+      .id
+      .as_ref()
+      .is_some_and(|id| id != &(i + 1).to_string() || !writes_numbers(r.to))
+    {
+      r.record("identifier", "dropped", i + 1)
+    }
+    use crate::vtt::{VttNode, VttTag};
+    let tree = c.text_tree();
+    let mut stack: Vec<_> = tree.nodes.iter().collect();
+    let mut keys = std::collections::BTreeSet::new();
+    while let Some(node) = stack.pop() {
+      let key = match node {
+        VttNode::Text(_) => continue,
+        VttNode::Timestamp { .. } => "inline_timestamp",
+        VttNode::Element(el) => {
+          stack.extend(&el.children);
+          match el.tag {
+            VttTag::Ruby | VttTag::RubyText => "ruby",
+            VttTag::Language => "language",
+            VttTag::Voice => "voice",
+            VttTag::Class => "class",
+            VttTag::Other(_) => "unknown_tag",
+            _ => continue,
+          }
+        }
+      };
+      keys.insert(key);
+    }
+    for key in keys {
+      r.record(
+        key,
+        if writes_numbers(r.to) {
+          "approximated"
+        } else {
+          "unverified"
+        },
+        i + 1,
+      )
+    }
+  }
+}
+
+fn finish(
+  output: Vec<u8>,
+  mut r: Report,
+  strict: bool,
+) -> Result<ConversionOutcome, ConversionError> {
+  r.entries
+    .sort_by(|a, b| (&a.feature, &a.result).cmp(&(&b.feature, &b.result)));
+  if strict && !r.entries.is_empty() {
+    r.rejected = true;
+    return Err(ConversionError::Rejected(r));
+  }
+  Ok(ConversionOutcome { output, report: r })
 }
 
 /// Compare emitted bytes after re-parsing. Unknown document projections fail closed.
@@ -280,7 +409,58 @@ pub fn convert_with_report(
   to: Format,
   opts: &ConvertOptions,
 ) -> Result<ConversionOutcome, ConversionError> {
-  let mut file = if opts.from_words {
+  let mut r = Report {
+    schema_version: 1,
+    from,
+    to,
+    complete: true,
+    rejected: false,
+    entries: vec![],
+    shift: opts.shift,
+    from_words: opts.from_words,
+  };
+  #[cfg(feature = "vtt")]
+  let document = if from == Format::Vtt && !opts.from_words {
+    let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
+    let mut doc = crate::vtt::parse_document(&text)?;
+    if to == from {
+      let delta = opts.shift.unwrap_or_default();
+      if delta == 0 {
+        return finish(input.to_vec(), r, opts.strict);
+      }
+      for (i, c) in doc.cues.iter_mut().enumerate() {
+        if c.start.checked_add_signed(delta).is_none() || c.end.checked_add_signed(delta).is_none()
+        {
+          r.record("shift_clipping", "approximated", i + 1)
+        }
+        c.start = c.start.saturating_add_signed(delta);
+        c.end = c.end.saturating_add_signed(delta);
+        if c
+          .text
+          .as_bytes()
+          .windows(2)
+          .any(|w| w[0] == b'<' && w[1].is_ascii_digit())
+        {
+          r.record("inline_timestamp", "unverified", i + 1)
+        }
+      }
+      let output = crate::vtt::to_string_document(&doc);
+      if crate::vtt::parse_document(&output)? != doc {
+        r.record("document", "unverified", 0)
+      }
+      return finish(output.into_bytes(), r, opts.strict);
+    }
+    inspect_vtt(&doc, &mut r);
+    Some(doc.to_subtitle_file())
+  } else {
+    None
+  };
+  #[cfg(not(feature = "vtt"))]
+  let document: Option<SubtitleFile> = None;
+  let projected = document.is_some();
+  let mut file = if let Some(file) = document {
+    file
+  } else if opts.from_words {
     #[cfg(feature = "whisper")]
     if from == Format::Whisper {
       crate::whisper::parse_content_as_words(
@@ -295,23 +475,15 @@ pub fn convert_with_report(
   } else {
     parse_bytes_as(input, from).map_err(anyhow::Error::from)?
   };
-  let mut r = Report {
-    schema_version: 1,
-    from,
-    to,
-    complete: true,
-    rejected: false,
-    entries: vec![],
-    shift: opts.shift,
-    from_words: opts.from_words,
-  };
   if from == to && !opts.from_words && opts.shift.unwrap_or_default() == 0 {
     return Ok(ConversionOutcome {
       output: input.to_vec(),
       report: r,
     });
   }
-  inspect_source(input, &mut r)?;
+  if !projected {
+    inspect_source(input, &mut r)?;
+  }
   if file.subtitles().is_empty() {
     r.record("empty_input", "unverified", 0)
   }
@@ -367,6 +539,9 @@ pub fn convert_with_report(
           }
         };
       }
+      if !projected && a.index.is_some_and(|n| n != i + 1) && a.index != b.index {
+        r.record("identifier", "dropped", i + 1)
+      }
       check!(settings);
       check!(style);
       check!(style_props);
@@ -376,17 +551,27 @@ pub fn convert_with_report(
         r.record("comment", "approximated", i + 1)
       }
       if !a.text_parts.is_empty() && a.text_parts != b.text_parts {
+        if a.text_parts.iter().any(|p| p.karaoke.is_some())
+          && !b.text_parts.iter().any(|p| p.karaoke.is_some())
+        {
+          r.record("karaoke", "dropped", i + 1)
+        }
+        if a
+          .text_parts
+          .iter()
+          .any(|p| p.bold() || p.italic() || p.underline() || p.color.is_some())
+          && !b
+            .text_parts
+            .iter()
+            .any(|p| p.bold() || p.italic() || p.underline() || p.color.is_some())
+        {
+          r.record("inline_style", "dropped", i + 1)
+        }
         r.record("text_parts", "unverified", i + 1)
       }
     }
   } else {
     r.record("output_parse", "unverified", 0)
   }
-  r.entries
-    .sort_by(|a, b| (&a.feature, &a.result).cmp(&(&b.feature, &b.result)));
-  if opts.strict && !r.entries.is_empty() {
-    r.rejected = true;
-    return Err(ConversionError::Rejected(r));
-  }
-  Ok(ConversionOutcome { output, report: r })
+  finish(output, r, opts.strict)
 }
