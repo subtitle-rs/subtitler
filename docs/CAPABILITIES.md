@@ -1,0 +1,27 @@
+# Conversion capabilities
+
+Generated with `cargo run --quiet --example capability-matrix`. Each row has a reader and writer. Document features describe selected source support. An empty cell makes no claim. No iframe support is asserted.
+
+Format | Writer timing | Selected source features | Writer features | Checks | Cross-format source audit
+---|---|---|---|---|---
+Srt | milliseconds | inline_style | generated_index | timing, guideline | plain cues
+Vtt | milliseconds | note, style, region, identifier, ruby, language, voice | settings, generated_identifier | timing, guideline | plain cues
+Ass | centiseconds | style, fonts, override, metadata, karaoke, position | style, actor, fonts, metadata | timing, guideline | partial
+Ssa | centiseconds | style, metadata | ass_compatibility_writer | timing, guideline | partial
+MicroDvd | frames |  | fps_header | timing, guideline | partial
+Spruce | frames |  |  | timing, guideline | partial
+SubViewer | centiseconds | header | header | timing, guideline | partial
+Ttml | milliseconds | style, position, profile, language | style, position | timing, guideline, imsc_text_subset | partial
+Sbv | milliseconds |  |  | timing, guideline | partial
+Lrc | centiseconds | multi_timestamp | karaoke | timing, guideline | partial
+Sami | milliseconds | header | header | timing, guideline | partial
+Mpl2 | frames |  |  | timing, guideline | partial
+Scc | frames |  | drop_frame | timing, guideline | partial
+EbuStl | frames |  | binary | timing, guideline | partial
+Dfxp | milliseconds | style, position, namespace | style, position, namespace | timing, guideline, imsc_text_subset | partial
+Itt | milliseconds | style, position, profile | style, position, profile | timing, guideline, imsc_text_subset | partial
+Whisper | milliseconds | words | segments | timing, guideline | partial
+
+Plain cues are checked by reading the emitted bytes. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.
+
+The matrix_reports test in tests/trusted.rs exercises all compiled pairs with one synthetic cue. It checks report serialization and selected losses. It does not establish full feature fidelity.

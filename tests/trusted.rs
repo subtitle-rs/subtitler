@@ -102,6 +102,50 @@ fn matrix_reports() {
       let report: Report =
         serde_json::from_slice(&serde_json::to_vec(&out.report).unwrap()).unwrap();
       assert_eq!(report, out.report);
+      let strict = convert_with_report(
+        &bytes,
+        src.format,
+        dst.format,
+        &ConvertOptions {
+          strict: true,
+          ..Default::default()
+        },
+      );
+      if report.entries.is_empty() {
+        assert_eq!(strict.unwrap().output, out.output);
+      } else {
+        let Err(ConversionError::Rejected(refusal)) = strict else {
+          panic!("strict accepted {:?} to {:?}", src.format, dst.format)
+        };
+        assert!(refusal.rejected);
+        assert_eq!(refusal.entries, report.entries);
+      }
+      if src.format == dst.format {
+        assert_eq!(bytes, out.output)
+      }
+      #[cfg(all(
+        feature = "ass",
+        feature = "ssa",
+        feature = "subviewer",
+        feature = "lrc",
+        feature = "microdvd",
+        feature = "spruce",
+        feature = "mpl2",
+        feature = "scc"
+      ))]
+      if src.format == Srt
+        && matches!(
+          dst.format,
+          Ass | Ssa | SubViewer | Lrc | MicroDvd | Spruce | Mpl2 | Scc
+        )
+      {
+        assert!(
+          report.entries.iter().any(|e| e.feature == "timing"),
+          "{:?}: {:?}",
+          dst.format,
+          report
+        );
+      }
       if src.format != dst.format && src.audit == "partial" {
         assert!(!report.complete)
       }

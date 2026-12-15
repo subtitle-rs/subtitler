@@ -65,6 +65,10 @@ jobs:
       - name: Run selected WebVTT conformance fixtures
         run: cargo test --test conformance -- --nocapture
 
+      - name: Check conversion capabilities
+        run: |
+          cargo run --quiet --example capability-matrix > docs/CAPABILITIES.md
+          git diff --exit-code -- docs/CAPABILITIES.md
       - name: Verify synthetic sync baseline
         run: |
           python3 tests/fixtures/sync/run.py

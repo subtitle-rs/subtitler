@@ -27,6 +27,9 @@ pub struct Capability {
   pub timing: &'static str,
   /// Selected source features. Absence means no claim.
   pub document_features: &'static [&'static str],
+  /// Selected features emitted by the common model writer.
+  pub writer_features: &'static [&'static str],
+  pub validation: &'static [&'static str],
   pub audit: &'static str,
 }
 pub fn capabilities() -> Vec<Capability> {
@@ -35,6 +38,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "srt")]
     Capability {
       format: Srt,
+      writer_features: &["generated_index"],
+      validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &["inline_style"],
       audit: "plain cues",
@@ -42,6 +47,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "vtt")]
     Capability {
       format: Vtt,
+      writer_features: &["settings", "generated_identifier"],
+      validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &[
         "note",
@@ -57,6 +64,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "ass")]
     Capability {
       format: Ass,
+      writer_features: &["style", "actor", "fonts", "metadata"],
+      validation: &["timing", "guideline"],
       timing: "centiseconds",
       document_features: &[
         "style", "fonts", "override", "metadata", "karaoke", "position",
@@ -66,6 +75,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "ssa")]
     Capability {
       format: Ssa,
+      writer_features: &["ass_compatibility_writer"],
+      validation: &["timing", "guideline"],
       timing: "centiseconds",
       document_features: &["style", "metadata"],
       audit: "partial",
@@ -73,6 +84,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "microdvd")]
     Capability {
       format: MicroDvd,
+      writer_features: &["fps_header"],
+      validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
       audit: "partial",
@@ -80,6 +93,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "spruce")]
     Capability {
       format: Spruce,
+      writer_features: &[],
+      validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
       audit: "partial",
@@ -87,6 +102,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "subviewer")]
     Capability {
       format: SubViewer,
+      writer_features: &["header"],
+      validation: &["timing", "guideline"],
       timing: "centiseconds",
       document_features: &["header"],
       audit: "partial",
@@ -94,6 +111,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "ttml")]
     Capability {
       format: Ttml,
+      writer_features: &["style", "position"],
+      validation: &["timing", "guideline", "imsc_text_subset"],
       timing: "milliseconds",
       document_features: &["style", "position", "profile", "language"],
       audit: "partial",
@@ -101,6 +120,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "sbv")]
     Capability {
       format: Sbv,
+      writer_features: &[],
+      validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &[],
       audit: "partial",
@@ -108,13 +129,17 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "lrc")]
     Capability {
       format: Lrc,
+      writer_features: &["karaoke"],
+      validation: &["timing", "guideline"],
       timing: "centiseconds",
-      document_features: &["karaoke", "metadata"],
+      document_features: &["multi_timestamp"],
       audit: "partial",
     },
     #[cfg(feature = "sami")]
     Capability {
       format: Sami,
+      writer_features: &["header"],
+      validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &["header"],
       audit: "partial",
@@ -122,6 +147,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "mpl2")]
     Capability {
       format: Mpl2,
+      writer_features: &[],
+      validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
       audit: "partial",
@@ -129,6 +156,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "scc")]
     Capability {
       format: Scc,
+      writer_features: &["drop_frame"],
+      validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
       audit: "partial",
@@ -136,6 +165,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "ebu_stl")]
     Capability {
       format: EbuStl,
+      writer_features: &["binary"],
+      validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
       audit: "partial",
@@ -143,6 +174,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "dfxp")]
     Capability {
       format: Dfxp,
+      writer_features: &["style", "position", "namespace"],
+      validation: &["timing", "guideline", "imsc_text_subset"],
       timing: "milliseconds",
       document_features: &["style", "position", "namespace"],
       audit: "partial",
@@ -150,6 +183,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "itt")]
     Capability {
       format: Itt,
+      writer_features: &["style", "position", "profile"],
+      validation: &["timing", "guideline", "imsc_text_subset"],
       timing: "milliseconds",
       document_features: &["style", "position", "profile"],
       audit: "partial",
@@ -157,6 +192,8 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "whisper")]
     Capability {
       format: Whisper,
+      writer_features: &["segments"],
+      validation: &["timing", "guideline"],
       timing: "milliseconds",
       document_features: &["words"],
       audit: "partial",

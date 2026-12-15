@@ -42,11 +42,13 @@ async fn main() -> AnyResult<()> {
       } else {
         for row in rows {
           println!(
-            "{:?}  {}  {}  {}",
+            "{:?}  {}  {}  read=[{}] write=[{}] checks=[{}]",
             row.format,
             row.timing,
             row.audit,
-            row.document_features.join(", ")
+            row.document_features.join(", "),
+            row.writer_features.join(", "),
+            row.validation.join(", ")
           )
         }
       }
