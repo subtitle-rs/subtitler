@@ -81,7 +81,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline"],
       timing: "centiseconds",
       document_features: &["style", "metadata"],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "microdvd")]
     Capability {
@@ -189,7 +189,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline", "imsc_text_subset"],
       timing: "milliseconds",
       document_features: &["style", "position", "profile"],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "whisper")]
     Capability {
@@ -514,7 +514,15 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
       if key == "fonts" && section.lines.iter().all(|line| line.trim().is_empty()) {
         continue;
       }
-      r.record(key, result, i + 1)
+      r.record(
+        key,
+        if key == "style_section" && r.from == r.to {
+          "approximated"
+        } else {
+          result
+        },
+        i + 1,
+      )
     }
   }
   #[cfg(feature = "ttml")]
