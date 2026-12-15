@@ -72,7 +72,7 @@ pub fn capabilities() -> Vec<Capability> {
       document_features: &[
         "style", "fonts", "override", "metadata", "karaoke", "position",
       ],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "ssa")]
     Capability {
@@ -140,11 +140,11 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "sami")]
     Capability {
       format: Sami,
-      writer_features: &["header"],
+      writer_features: &["header", "sync_cues"],
       validation: &["timing", "guideline"],
       timing: "milliseconds",
-      document_features: &["header"],
-      audit: "partial",
+      document_features: &["header", "class_styles"],
+      audit: "conditional",
     },
     #[cfg(feature = "mpl2")]
     Capability {
@@ -158,20 +158,20 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "scc")]
     Capability {
       format: Scc,
-      writer_features: &["drop_frame"],
+      writer_features: &["caption_stream", "drop_frame"],
       validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "ebu_stl")]
     Capability {
       format: EbuStl,
-      writer_features: &["binary"],
+      writer_features: &["binary", "basic_position"],
       validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "dfxp")]
     Capability {
@@ -433,7 +433,29 @@ fn inspect_whisper(text: &str, r: &mut Report) -> anyhow::Result<()> {
 fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow::Result<()> {
   #[cfg(feature = "ebu_stl")]
   if r.from == Format::EbuStl {
-    r.record("binary_metadata", "unverified", 0);
+    #[allow(irrefutable_let_patterns)]
+    if let SubtitleFile::EbuStl(data) = _file {
+      if data.gsi != crate::ebu_stl::GsiBlock::default() {
+        r.record("gsi_metadata", "dropped", 0)
+      }
+      if data.tti_blocks.len() != data.subtitles.len() {
+        r.record("tti_extension_blocks", "dropped", 0)
+      }
+      for (i, (block, cue)) in data.tti_blocks.iter().zip(&data.subtitles).enumerate() {
+        if block.vertical_position != 20 {
+          r.record("vertical_position", "dropped", i + 1)
+        }
+        if block.justification != 0 {
+          r.record("justification", "dropped", i + 1)
+        }
+        if block.comment_flag {
+          r.record("comment_flag", "dropped", i + 1)
+        }
+        if block.text != cue.text {
+          r.record("text", "approximated", i + 1)
+        }
+      }
+    }
     return Ok(());
   }
   let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
@@ -465,6 +487,47 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
   }
   #[cfg(feature = "sbv")]
   if r.from == Format::Sbv {
+    return Ok(());
+  }
+  #[cfg(feature = "sami")]
+  if r.from == Format::Sami {
+    #[allow(irrefutable_let_patterns)]
+    if let SubtitleFile::Sami(data) = _file {
+      let original = crate::sami::SamiData::parse(&text)?;
+      if !original.styles.is_empty() {
+        r.record("class_styles", "unverified", 0)
+      }
+      if text.to_ascii_lowercase().contains("class=") {
+        r.record("class_assignment", "unverified", 0)
+      }
+      if original.header.is_some() {
+        r.record("header", "unverified", 0)
+      }
+      if text.contains('<') && text.contains('&') {
+        r.record("markup", "unverified", 0)
+      }
+      if data
+        .subtitles
+        .iter()
+        .any(|cue| cue.text.contains(['<', '&']))
+      {
+        r.record("markup", "unverified", 0)
+      }
+      return Ok(());
+    }
+  }
+  #[cfg(feature = "scc")]
+  if r.from == Format::Scc {
+    let _parsed = crate::scc::SccData::parse(&text)?;
+    if text
+      .lines()
+      .any(|line| line.contains("9420") || line.contains("942c"))
+    {
+      r.record("control_codes", "unverified", 0)
+    }
+    if text.lines().any(|line| line.contains("Scenarist_SCC")) {
+      r.record("header", "dropped", 0)
+    }
     return Ok(());
   }
   r.record("document", "unverified", 0);
@@ -773,7 +836,10 @@ pub fn convert_with_report(
   if to == Format::Ssa && !retained {
     r.record("ssa_ass_dialect", "approximated", 0)
   }
-  let output = preserved.unwrap_or_else(|| render_bytes(&file, to));
+  let output = match preserved {
+    Some(bytes) => bytes,
+    None => render_bytes(&file, to),
+  };
   if let Ok(decoded) = parse_bytes_as(&output, to) {
     let actual = decoded.subtitles();
     r.evidence.output_cues = Some(actual.len());

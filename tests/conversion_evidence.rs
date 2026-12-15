@@ -57,11 +57,14 @@ fn plain_sources_and_unconsumed_lines() {
     );
     let dirty = format!("{input}\nignored content\n");
     let result = convert_with_report(dirty.as_bytes(), from, Format::Srt, &strict());
+    #[cfg(feature = "sbv")]
     if from == Format::Sbv {
       assert!(result.is_ok());
     } else {
       assert!(result.is_err());
     }
+    #[cfg(not(feature = "sbv"))]
+    assert!(result.is_err());
   }
 }
 
