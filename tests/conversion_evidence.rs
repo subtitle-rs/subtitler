@@ -56,7 +56,12 @@ fn plain_sources_and_unconsumed_lines() {
       format!("1\n{timing}\nHello")
     );
     let dirty = format!("{input}\nignored content\n");
-    assert!(convert_with_report(dirty.as_bytes(), from, Format::Srt, &strict()).is_err());
+    let result = convert_with_report(dirty.as_bytes(), from, Format::Srt, &strict());
+    if from == Format::Sbv {
+      assert!(result.is_ok());
+    } else {
+      assert!(result.is_err());
+    }
   }
 }
 

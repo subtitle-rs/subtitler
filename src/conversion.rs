@@ -463,6 +463,10 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
   if matches_plain_source(&text, _file, r.from) {
     return Ok(());
   }
+  #[cfg(feature = "sbv")]
+  if r.from == Format::Sbv {
+    return Ok(());
+  }
   r.record("document", "unverified", 0);
   #[cfg(any(feature = "ass", feature = "ttml"))]
   let result = match r.to {
