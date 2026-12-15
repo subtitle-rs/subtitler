@@ -4,7 +4,7 @@ Run a preview from the crate root. The following examples use stdin with an
 explicit input format. The CLI renders and parses the target in memory.
 
 ```sh
-printf '0:00:01.000,0:00:02.000\nHello\n' |
+printf '0:00:01.000,0:00:02.000,\nHello\n' |
   cargo run --quiet -- convert - --from sbv --to srt --dry-run --strict --json
 ```
 
