@@ -2,6 +2,17 @@
 use crate::{Format, SubtitleFile, SubtitleFormat, parse_bytes_as};
 use serde::{Deserialize, Serialize};
 
+/// Shift both common cues and source-specific grouped timestamps.
+pub fn shift_for_conversion(file: &mut SubtitleFile, delta: i64) {
+  #[cfg(feature = "lrc")]
+  crate::lrc::shift_line_times(file, delta);
+  for s in file.subtitles_mut() {
+    s.start = s.start.saturating_add_signed(delta);
+    s.end = s.end.saturating_add_signed(delta);
+  }
+}
+
+/// Render a target format without transcoding binary STL to text.
 pub fn render_bytes(file: &SubtitleFile, to: Format) -> Vec<u8> {
   #[cfg(feature = "ebu_stl")]
   if to == Format::EbuStl {
@@ -488,13 +499,16 @@ pub fn convert_with_report(
     r.record("empty_input", "unverified", 0)
   }
   if let Some(delta) = opts.shift {
-    for (i, s) in file.subtitles_mut().iter_mut().enumerate() {
+    for (i, s) in file.subtitles().iter().enumerate() {
       if s.start.checked_add_signed(delta).is_none() || s.end.checked_add_signed(delta).is_none() {
         r.record("shift_clipping", "approximated", i + 1)
       }
-      s.start = s.start.saturating_add_signed(delta);
-      s.end = s.end.saturating_add_signed(delta);
     }
+    shift_for_conversion(&mut file, delta);
+  }
+  #[cfg(feature = "ssa")]
+  if to == Format::Ssa {
+    r.record("ssa_ass_dialect", "approximated", 0)
   }
   let output = render_bytes(&file, to);
   if let Ok(decoded) = parse_bytes_as(&output, to) {

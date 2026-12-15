@@ -319,7 +319,7 @@ async fn cmd_convert(args: cli::ConvertArgs) -> AnyResult<()> {
     };
 
     if let Some(shift) = args.shift {
-      file.shift_all(shift);
+      subtitler::conversion::shift_for_conversion(&mut file, shift);
     }
 
     render_bytes(&file, target_fmt)

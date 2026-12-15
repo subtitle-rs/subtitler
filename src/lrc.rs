@@ -107,6 +107,16 @@ impl LrcData {
   }
 }
 
+/// Keep grouped line timestamps in sync with a conversion-time cue shift.
+pub(crate) fn shift_line_times(file: &mut SubtitleFile, delta: i64) {
+  #[allow(irrefutable_let_patterns)]
+  if let SubtitleFile::Lrc { data, .. } = file {
+    for time in data.lines.iter_mut().flat_map(|line| &mut line.times_ms) {
+      *time = time.saturating_add_signed(delta);
+    }
+  }
+}
+
 /// Parse LRC content into a `SubtitleFile`.
 pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
   let data = LrcData::parse(content)?;

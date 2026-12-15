@@ -164,3 +164,45 @@ fn json_stdout_conflict_and_empty_qc() {
   assert_eq!(r["findings"], serde_json::json!([]));
   assert_eq!(r["rules"]["guideline"]["min_gap_ms"], 150);
 }
+#[cfg(feature = "lrc")]
+#[test]
+fn lrc_shift_uses_edited_cues() {
+  use subtitler::{Format::*, conversion::*};
+  let input = b"[00:01.00]Hello\n[00:03.00]World\n";
+  let out = convert_with_report(
+    input,
+    Lrc,
+    Lrc,
+    &ConvertOptions {
+      shift: Some(1000),
+      ..Default::default()
+    },
+  )
+  .unwrap();
+  assert!(
+    String::from_utf8(out.output)
+      .unwrap()
+      .contains("[00:02.00]Hello")
+  );
+}
+#[cfg(feature = "lrc")]
+#[test]
+fn lrc_cli_retains_grouped_timestamps() {
+  let dir = tempfile::tempdir().unwrap();
+  let src = dir.path().join("a.lrc");
+  std::fs::write(&src, "[00:01.00][00:03.00]Hi\n").unwrap();
+  for flags in [vec![], vec!["--report"]] {
+    let out = Command::new(env!("CARGO_BIN_EXE_subtitler"))
+      .arg("convert")
+      .arg(&src)
+      .args(["-", "--to", "lrc", "--shift", "1000"])
+      .args(flags)
+      .output()
+      .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+      String::from_utf8(out.stdout).unwrap(),
+      "[00:02.00][00:04.00]Hi\n"
+    );
+  }
+}

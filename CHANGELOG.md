@@ -14,7 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- CLI convert writes native EBU STL bytes. Fixed CLI compilation without TTML-family and Whisper features.
+- CLI convert writes native EBU STL bytes and shifts grouped LRC timestamps. Fixed CLI compilation without TTML-family and Whisper features.
 
 ## [2.14.0] - 2026-12-15
 
