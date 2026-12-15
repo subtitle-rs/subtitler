@@ -1,6 +1,6 @@
 # Migration Guide
 
-## 2.14 → 2.15 (in development)
+## 2.14 → 2.15
 
 - The new `conversion` and `qc` modules are optional. Existing trait signatures
   and the default validation JSON shape remain unchanged.

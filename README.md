@@ -16,7 +16,7 @@
 - Async I/O powered by `tokio`
 - Serialize/Deserialize via `serde`
 
-## Audited conversion and QC (unreleased)
+## Audited conversion and QC (v2.15)
 
 ```sh
 subtitler capabilities --format vtt --json
