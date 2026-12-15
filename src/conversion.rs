@@ -370,7 +370,14 @@ fn matches_plain_source(text: &str, file: &SubtitleFile, format: Format) -> bool
       let Some((_, payload)) = end.split_once(',') else {
         return false;
       };
-      if source != &line[..line.len() - payload.len() - 1] || lines.next() != Some(payload) {
+      if source != &line[..line.len() - payload.len() - 1] {
+        return false;
+      }
+      if let Some(next) = lines.next() {
+        if next != payload {
+          return false;
+        }
+      } else if payload.trim().is_empty() {
         return false;
       }
     }
