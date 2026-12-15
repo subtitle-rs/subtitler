@@ -1,0 +1,71 @@
+{
+  "cases": {
+    "deletion": {
+      "anchors": 20,
+      "drift_ms_per_min": [
+        0.0
+      ],
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "passed": true,
+      "segments": 1
+    },
+    "drift": {
+      "anchors": 24,
+      "drift_ms_per_min": [
+        0.0
+      ],
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "passed": true,
+      "segments": 1
+    },
+    "jump": {
+      "anchors": 24,
+      "drift_ms_per_min": [
+        0.0,
+        0.0
+      ],
+      "jump_location_error_ms": 0,
+      "jump_size_error_ms": 0,
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "passed": true,
+      "segments": 2
+    },
+    "repetition": {
+      "anchors": 24,
+      "drift_ms_per_min": [
+        0.0
+      ],
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "passed": true,
+      "segments": 1
+    },
+    "shift": {
+      "anchors": 24,
+      "drift_ms_per_min": [
+        0.0
+      ],
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "passed": true,
+      "segments": 1
+    },
+    "unrelated": {
+      "anchors": 0,
+      "passed": true,
+      "segments": 0
+    }
+  },
+  "failure_rate": 0.0,
+  "input_sha256": "5913ced5aeb3ca953b3a39dfc6760dcaee12971145ad0de7fd2f7e78cfb357a8",
+  "options": {
+    "max_anchors": 2000,
+    "max_offset_ms": 300000,
+    "min_score": 0.5,
+    "split_penalty": 1000000.0
+  },
+  "version": "2.14.0"
+}

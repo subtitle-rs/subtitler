@@ -65,6 +65,11 @@ jobs:
       - name: Run selected WebVTT conformance fixtures
         run: cargo test --test conformance -- --nocapture
 
+      - name: Verify synthetic sync baseline
+        run: |
+          python3 tests/fixtures/sync/run.py
+          git diff --exit-code -- tests/fixtures/sync
+
   wasm:
     runs-on: ubuntu-latest
     steps:
@@ -103,6 +108,8 @@ jobs:
         include:
           # Full feature set: check all targets (lib, tests, examples, benches)
           - features: ""
+            targets: "--all-targets"
+          - features: "--no-default-features --features cli,srt"
             targets: "--all-targets"
           # Minimal builds: all targets now compile under feature gates
           # (tests/examples/benches carry per-format cfgs since v2.11)
