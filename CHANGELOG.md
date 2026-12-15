@@ -23,6 +23,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Added individual format Clippy checks to CI and fixed single-variant builds for MicroDVD, SubViewer, SAMI, LRC and SCC.
 - CLI convert writes native EBU STL bytes and shifts grouped LRC timestamps. Fixed CLI compilation without TTML-family and Whisper features.
 
+### Fixed
+
+- Fixed SubViewer-only and SAMI + SRT builds. Audit SAMI class attributes with spaces around the equals sign. Removed the EBU STL position claim because the writer uses fixed placement.
+
 ## [2.14.0] - 2026-12-15
 
 > Theme: 规范深度与证据（v2.14 of the [post-2.13 roadmap](docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md)）。

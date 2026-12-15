@@ -167,7 +167,7 @@ pub fn capabilities() -> Vec<Capability> {
     #[cfg(feature = "ebu_stl")]
     Capability {
       format: EbuStl,
-      writer_features: &["binary", "basic_position"],
+      writer_features: &["binary"],
       validation: &["timing", "guideline"],
       timing: "frames",
       document_features: &[],
@@ -491,10 +491,16 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
   }
   #[cfg(feature = "subviewer")]
   if r.from == Format::SubViewer {
-    if let SubtitleFile::SubViewer { header, .. } = _file {
-      if header.is_some() && r.to != Format::SubViewer {
-        r.record("header", "dropped", 0)
-      }
+    if r.to != Format::SubViewer
+      && matches!(
+        _file,
+        SubtitleFile::SubViewer {
+          header: Some(_),
+          ..
+        }
+      )
+    {
+      r.record("header", "dropped", 0)
     }
     let canonical = crate::subviewer::to_string(_file.subtitles(), None);
     let source_lines: Vec<_> = text
@@ -529,7 +535,10 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
       if !original.styles.is_empty() {
         r.record("class_styles", "unverified", 0)
       }
-      if text.to_ascii_lowercase().contains("class=") {
+      static CLASS_ATTRIBUTE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)<[^>]*\sclass\s*=").expect("static SAMI class pattern")
+      });
+      if CLASS_ATTRIBUTE.is_match(&text) {
         r.record("class_assignment", "unverified", 0)
       }
       if original.header.is_some() {

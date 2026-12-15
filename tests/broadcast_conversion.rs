@@ -5,7 +5,6 @@
   feature = "ebu_stl",
   feature = "srt"
 ))]
-#[cfg(any(feature = "sami", feature = "scc", feature = "ebu_stl"))]
 #[cfg(all(feature = "subviewer", feature = "srt"))]
 #[test]
 fn subviewer_unconsumed_text_is_refused() {
@@ -34,7 +33,7 @@ fn subviewer_unconsumed_text_is_refused() {
 fn sami_class_styles_are_reported() {
   use subtitler::{Format, conversion::*};
   let source=b"<SAMI><HEAD><STYLE>.ENCC { color: red; }</STYLE></HEAD><BODY><SYNC Start=1000><P Class=ENCC>Hello</P></SYNC><SYNC Start=2000><P Class=ENCC>World</P></SYNC></BODY></SAMI>";
-  let report = convert_with_report(source, Format::Sami, Format::Mpl2, &Default::default())
+  let report = convert_with_report(source, Format::Sami, Format::Srt, &Default::default())
     .unwrap()
     .report;
   assert!(
@@ -117,4 +116,41 @@ fn sami_multiple_classes_and_hearing_impaired_markup_are_flagged() {
       report.entries
     )
   }
+}
+
+#[cfg(feature = "ebu_stl")]
+#[test]
+fn stl_writer_does_not_claim_cue_position_support() {
+  use subtitler::{CuePosition, Format, Subtitle, VerticalAlign, conversion::capabilities};
+  let capability = capabilities()
+    .into_iter()
+    .find(|row| row.format == Format::EbuStl)
+    .unwrap();
+  let cue = Subtitle::new(1000, 2000, "top");
+  let positioned = cue.clone().with_position(CuePosition {
+    v_align: VerticalAlign::Top,
+    ..Default::default()
+  });
+  assert_eq!(
+    subtitler::ebu_stl::to_string(&[cue]),
+    subtitler::ebu_stl::to_string(&[positioned])
+  );
+  assert!(!capability.writer_features.contains(&"basic_position"));
+}
+
+#[cfg(all(feature = "srt", feature = "sami"))]
+#[test]
+fn sami_spaced_class_attribute_is_not_silently_discarded() {
+  use subtitler::{Format, conversion::*};
+  let input = b"<SAMI><BODY><SYNC Start=1000><P Class = ENCC>Hello</P></SYNC></BODY></SAMI>";
+  let opts = ConvertOptions {
+    strict: true,
+    ..Default::default()
+  };
+  let Err(ConversionError::Rejected(r)) =
+    convert_with_report(input, Format::Sami, Format::Srt, &opts)
+  else {
+    panic!("a class assignment should fail strict conversion");
+  };
+  assert!(r.entries.iter().any(|e| e.feature == "class_assignment"));
 }

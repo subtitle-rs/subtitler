@@ -17,7 +17,7 @@ Lrc | centiseconds | multi_timestamp | karaoke | timing, guideline | conditional
 Sami | milliseconds | header, class_styles | header, sync_cues | timing, guideline | conditional
 Mpl2 | frames |  |  | timing, guideline | conditional
 Scc | frames |  | caption_stream, drop_frame | timing, guideline | conditional
-EbuStl | frames |  | binary, basic_position | timing, guideline | conditional
+EbuStl | frames |  | binary | timing, guideline | conditional
 Dfxp | milliseconds | style, position, namespace | style, position, namespace | timing, guideline, imsc_text_subset | conditional
 Itt | milliseconds | style, position, profile | style, position, profile | timing, guideline, imsc_text_subset | conditional
 Whisper | milliseconds | words | segments | timing, guideline | conditional

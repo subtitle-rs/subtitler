@@ -115,6 +115,8 @@ jobs:
             targets: "--all-targets"
           - features: "--no-default-features --features cli,srt"
             targets: "--all-targets"
+          - features: "--no-default-features --features srt,sami,subviewer"
+            targets: "--all-targets"
           # Minimal builds: all targets now compile under feature gates
           # (tests/examples/benches carry per-format cfgs since v2.11)
           - features: "--no-default-features --features srt"
