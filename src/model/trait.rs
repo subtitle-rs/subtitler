@@ -570,25 +570,7 @@ pub trait SubtitleFormat: std::fmt::Debug + Clone + Send + Sync {
       let guard_lo = cut.saturating_sub(before_ms);
       let guard_hi = cut.saturating_add(after_ms);
       for sub in subs.iter_mut() {
-        let (s, e) = (sub.start, sub.end);
-        if s < *cut && e > *cut {
-          // Spans the cut: keep the larger side of the guard zone.
-          let before_side = guard_lo.saturating_sub(s);
-          let after_side = e.saturating_sub(guard_hi);
-          if before_side >= after_side {
-            if guard_lo > s {
-              sub.end = guard_lo;
-            }
-          } else if guard_hi < e {
-            sub.start = guard_hi;
-          }
-        } else if e > guard_lo && e <= *cut && s < guard_lo {
-          // Ends inside the before-guard zone.
-          sub.end = guard_lo;
-        } else if s >= *cut && s < guard_hi && e > guard_hi {
-          // Starts inside the after-guard zone.
-          sub.start = guard_hi;
-        }
+        crate::qc::trim_at_cut(sub, *cut, guard_lo, guard_hi);
       }
     }
   }

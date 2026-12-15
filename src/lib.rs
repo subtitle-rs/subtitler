@@ -23,6 +23,7 @@ pub mod model;
 pub mod mpl2;
 pub mod normalize;
 pub mod pipeline;
+pub mod qc;
 pub mod quality;
 #[cfg(feature = "sami")]
 pub mod sami;

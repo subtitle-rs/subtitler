@@ -435,20 +435,35 @@ pub struct ConvertArgs {
 /// Validate subtitle timing and text quality.
 #[derive(clap::Args)]
 pub struct ValidateArgs {
+  /// Unified quality report with optional gap and cut checks
+  #[arg(long,conflicts_with_all=["basic","imsc"])]
+  pub qc: bool,
+  #[arg(long, requires = "qc")]
+  pub min_gap: Option<u64>,
+  /// EDL shot list (default 25 fps and two frames on each side)
+  #[arg(long, requires = "qc")]
+  pub shot_changes: Option<String>,
+  #[arg(long, requires = "shot_changes")]
+  pub shot_fps: Option<f64>,
+  #[arg(long, requires = "shot_changes")]
+  pub before_frames: Option<u64>,
+  #[arg(long, requires = "shot_changes")]
+  pub after_frames: Option<u64>,
+
   /// Input file path or URL
   pub input: String,
 
   /// Maximum characters per subtitle line
-  #[arg(long, default_value = "42")]
-  pub max_chars: usize,
+  #[arg(long)]
+  pub max_chars: Option<usize>,
 
   /// Maximum gap between subtitles in milliseconds
-  #[arg(long, default_value = "5000")]
-  pub max_gap: u64,
+  #[arg(long)]
+  pub max_gap: Option<u64>,
 
   /// Maximum characters per second
-  #[arg(long, default_value = "25.0")]
-  pub max_cps: f64,
+  #[arg(long)]
+  pub max_cps: Option<f64>,
 
   /// Validate against a broadcaster guideline preset (replaces the
   /// --max-chars/--max-gap/--max-cps thresholds with the preset's

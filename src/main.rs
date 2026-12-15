@@ -341,6 +341,71 @@ async fn cmd_validate(args: cli::ValidateArgs) -> AnyResult<()> {
 
   let subs = file.subtitles();
 
+  if args.qc {
+    use subtitler::qc::{Rules, Shots, evaluate};
+    let mut guideline = args
+      .guideline
+      .as_ref()
+      .map(|p| subtitler::guidelines::GuidelinePreset::from(p).guideline());
+    if let Some(g) = &mut guideline {
+      if let Some(n) = args.max_chars {
+        g.max_chars_per_line = n
+      }
+      if let Some(n) = args.max_cps {
+        g.max_cps = n
+      }
+      if let Some(n) = args.min_gap {
+        g.min_gap_ms = n
+      }
+    }
+    let shots = if let Some(path) = args.shot_changes {
+      let fps = args.shot_fps.unwrap_or(25.);
+      anyhow::ensure!(fps.is_finite() && fps > 0., "invalid fps");
+      let cuts_ms = subtitler::shotlist::parse_edl_cuts(&tokio::fs::read(&path).await?, fps)?;
+      Some(Shots {
+        cuts_ms,
+        source: path,
+        fps,
+        before_frames: args.before_frames.unwrap_or(2),
+        after_frames: args.after_frames.unwrap_or(2),
+      })
+    } else {
+      None
+    };
+    let rules = Rules {
+      max_chars: guideline
+        .as_ref()
+        .map(|g| g.max_chars_per_line)
+        .or(args.max_chars)
+        .unwrap_or(42),
+      max_cps: guideline
+        .as_ref()
+        .map(|g| g.max_cps)
+        .or(args.max_cps)
+        .unwrap_or(25.),
+      max_gap_ms: args.max_gap.or_else(|| guideline.is_none().then_some(5000)),
+      min_gap_ms: guideline
+        .as_ref()
+        .map(|g| g.min_gap_ms)
+        .or(args.min_gap)
+        .unwrap_or(0),
+      guideline,
+      shots,
+    };
+    let report = evaluate(&file, &rules)?;
+    if args.json {
+      println!("{}", serde_json::to_string_pretty(&report)?)
+    } else {
+      println!("{} QC findings", report.findings.len());
+      for f in &report.findings {
+        println!("[{}] {}", f.rule, f.description)
+      }
+    }
+    if !report.findings.is_empty() {
+      std::process::exit(1)
+    }
+    return Ok(());
+  }
   let issues = if args.imsc {
     // IMSC 1.1 profile validation applies to TTML-family documents.
     let xml = match format {
@@ -379,7 +444,11 @@ async fn cmd_validate(args: cli::ValidateArgs) -> AnyResult<()> {
   } else if args.basic {
     file.validate()
   } else {
-    file.validate_extended(args.max_chars, args.max_gap, args.max_cps)
+    file.validate_extended(
+      args.max_chars.unwrap_or(42),
+      args.max_gap.unwrap_or(5000),
+      args.max_cps.unwrap_or(25.),
+    )
   };
 
   if issues.is_empty() {
@@ -418,25 +487,7 @@ async fn cmd_validate(args: cli::ValidateArgs) -> AnyResult<()> {
   Ok(())
 }
 
-fn issue_kind(issue: &subtitler::model::ValidationIssue) -> &'static str {
-  use subtitler::model::ValidationIssue::*;
-  match issue {
-    Overlap { .. } => "OVERLAP",
-    NegativeDuration { .. } => "NEG_DUR",
-    ZeroDuration { .. } => "ZERO_DUR",
-    DecreasingStartTime { .. } => "DECR_START",
-    TooLongGap { .. } => "LONG_GAP",
-    TextTooLong { .. } => "LONG_TEXT",
-    CpsTooHigh { .. } => "HIGH_CPS",
-    TooShortDuration { .. } => "SHORT_DUR",
-    TooLongDuration { .. } => "LONG_DUR",
-    TooShortGap { .. } => "SHORT_GAP",
-    LineCountExceeded { .. } => "MANY_LINES",
-    ImscMissingAttribute { .. } => "IMSC_MISSING",
-    ImscProhibited { .. } => "IMSC_PROHIBITED",
-  }
-}
-
+use subtitler::qc::issue_kind;
 fn format_to_subtitle_format(f: &CliFormat) -> Format {
   // 通过 cli::Format 上实现的 Into<model::Format> 转换
   f.into()

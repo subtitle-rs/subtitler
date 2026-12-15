@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Added format capabilities and opt-in conversion reports with strict refusal of losses and unverified projections.
+- Added read-only QC reports with guideline overrides, minimum gaps and shot guards.
 
 ### Changed
 
