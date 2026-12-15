@@ -71,3 +71,45 @@ fn empty_shot_list_fails() {
   opts.shots.as_mut().unwrap().cuts_ms.clear();
   assert!(evaluate(&SubtitleFile::Srt(vec![]), &opts).is_err())
 }
+#[test]
+fn unsorted_gaps_use_timeline_and_original_indices() {
+  let f = SubtitleFile::Srt(vec![
+    Subtitle::new(1050, 2000, "later"),
+    Subtitle::new(0, 1000, "early"),
+    Subtitle::new(2500, 3500, "last"),
+  ]);
+  let r = evaluate(
+    &f,
+    &Rules {
+      shots: None,
+      max_gap_ms: Some(600),
+      ..rules()
+    },
+  )
+  .unwrap();
+  let gaps: Vec<_> = r
+    .findings
+    .iter()
+    .filter(|e| e.rule.ends_with("_GAP"))
+    .map(|e| (e.index, e.rule.as_str()))
+    .collect();
+  assert_eq!(gaps, vec![(0, "SHORT_GAP")]);
+  assert!(r.findings.iter().any(|e| e.rule == "DECR_START"));
+}
+#[test]
+fn shot_lookup_matches_guard_intersections() {
+  let file = SubtitleFile::Srt(vec![
+    Subtitle::new(1080, 1920, "a"),
+    Subtitle::new(1920, 3100, "b"),
+  ]);
+  let mut config = rules();
+  config.shots.as_mut().unwrap().cuts_ms = vec![4000, 3000, 1000, 2000, 2000, 0];
+  let report = evaluate(&file, &config).unwrap();
+  let cuts: Vec<_> = report
+    .findings
+    .iter()
+    .filter(|e| e.rule == "SHOT_GUARD")
+    .map(|e| (e.index, e.details["cut_ms"].as_u64().unwrap()))
+    .collect();
+  assert_eq!(cuts, vec![(1, 2000), (1, 3000)]);
+}

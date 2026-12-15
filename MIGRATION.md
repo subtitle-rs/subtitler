@@ -27,6 +27,7 @@
   override presets. Maximum gap defaults to 5000 ms without a preset and is
   otherwise opt-in. Shot checks default to 25 fps and two guard frames on
   each side. Supply the project rate for EDL input. Empty cut lists fail.
+  Gap checks use chronological neighbors and return original cue indices.
   The original subtitle file remains unchanged.
 
 ## 2.13 → 2.14

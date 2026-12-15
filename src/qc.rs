@@ -93,21 +93,25 @@ pub fn evaluate(file: &SubtitleFile, rules: &Rules) -> anyhow::Result<Report> {
   } else {
     file.validate_extended(rules.max_chars, u64::MAX, rules.max_cps)
   };
-  for (i, pair) in subs.windows(2).enumerate() {
-    let Some(gap_ms) = pair[1].start.checked_sub(pair[0].end) else {
+  // Match guideline ordering without changing the caller's cue indices.
+  let mut order: Vec<_> = (0..subs.len()).collect();
+  order.sort_by_key(|&i| (subs[i].start, subs[i].end));
+  for pair in order.windows(2) {
+    let (previous, current) = (pair[0], pair[1]);
+    let Some(gap_ms) = subs[current].start.checked_sub(subs[previous].end) else {
       continue;
     };
     if rules.max_gap_ms.is_some_and(|max| gap_ms > max) {
       issues.push(TooLongGap {
-        index: i + 1,
-        prev_end: pair[0].end,
-        curr_start: pair[1].start,
+        index: current,
+        prev_end: subs[previous].end,
+        curr_start: subs[current].start,
         gap_ms,
       })
     }
     if rules.guideline.is_none() && gap_ms < rules.min_gap_ms {
       issues.push(TooShortGap {
-        index: i + 1,
+        index: current,
         gap_ms,
         min_gap_ms: rules.min_gap_ms,
       })
@@ -147,15 +151,31 @@ pub fn evaluate(file: &SubtitleFile, rules: &Rules) -> anyhow::Result<Report> {
     let before = frames_to_ms(shots.before_frames, shots.fps);
     let after = frames_to_ms(shots.after_frames, shots.fps);
     for (index, sub) in subs.iter().enumerate() {
-      for &cut in &shots.cuts_ms {
+      // Sorted, deduplicated cuts let us skip non-intersecting guards.
+      let first = shots
+        .cuts_ms
+        .partition_point(|&cut| cut.saturating_add(after) <= sub.start);
+      for &cut in &shots.cuts_ms[first..] {
         let lo = cut.saturating_sub(before);
-        let hi = cut.saturating_add(after);
-        if sub.end <= lo || sub.start >= hi {
-          continue;
+        if lo >= sub.end {
+          break;
         }
+        let hi = cut.saturating_add(after);
         let mut adjusted = sub.clone();
         trim_at_cut(&mut adjusted, cut, lo, hi);
-        findings.push(Finding{index,rule:"SHOT_GUARD".into(),severity:"error".into(),description:format!("cue {index} intersects shot guard at {cut} ms"),details:serde_json::json!({"cut_ms":cut,"guard_ms":[lo,hi],"actual_ms":[sub.start,sub.end],"suggested_ms":if adjusted==*sub{None}else{Some([adjusted.start,adjusted.end])}})})
+        let suggested = (adjusted != *sub).then_some([adjusted.start, adjusted.end]);
+        findings.push(Finding {
+          index,
+          rule: "SHOT_GUARD".into(),
+          severity: "error".into(),
+          description: format!("cue {index} intersects shot guard at {cut} ms"),
+          details: serde_json::json!({
+            "cut_ms":cut,
+            "guard_ms":[lo,hi],
+            "actual_ms":[sub.start,sub.end],
+            "suggested_ms":suggested
+          }),
+        });
       }
     }
   }
