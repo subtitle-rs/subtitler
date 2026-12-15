@@ -9,6 +9,11 @@ printf '0:00:01.000,0:00:02.000,\nHello\n' |
 ```
 
 This two-line SBV cue yields a complete report with an empty entries list.
+In a native SBV block, extra lines after the first text line are kept as
+possible continuations in best-effort mode. They produce `source_line`
+findings with one-based line numbers and block strict writes. A blank line
+ends the block. Unattached input lines are also flagged. SRT timing-line
+coordinates produce one `position` loss per affected cue.
 For a batch job, use the exit status to stop on strict refusal. Parse stdout
 for the JSON report and keep stderr separate. Configuration, input and I/O
 errors can also fail the command. They may leave no report. A preview does

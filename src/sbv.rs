@@ -13,45 +13,80 @@ use tokio::io::AsyncWriteExt;
 
 /// Parse SBV content into a SubtitleFile.
 pub fn parse_content(content: &str) -> AnyResult<SubtitleFile> {
+  parse_with_review(content, None)
+}
+
+/// The legacy reader ignores extra lines. During an audit keep potential
+/// continuations of native cues and report ambiguous or unconsumed input.
+pub(crate) fn parse_with_review(
+  content: &str,
+  mut review: Option<&mut dyn FnMut(usize)>,
+) -> AnyResult<SubtitleFile> {
   let mut subtitles: Vec<Subtitle> = Vec::with_capacity((content.len() / 40).max(16));
-
-  let lines: Vec<&str> = content.lines().collect();
-  let mut i = 0;
-
-  while i < lines.len() {
-    let trimmed = lines[i].trim();
-    if trimmed.is_empty() {
-      i += 1;
+  let mut lines = content.lines().enumerate().peekable();
+  let mut native = false;
+  while let Some((i, line)) = lines.next() {
+    if line.trim().is_empty() {
+      native = false;
       continue;
     }
-
-    // Try format: time1,time2[,text]
-    let parts: Vec<&str> = trimmed.splitn(3, ',').collect();
-    if parts.len() >= 2 {
-      let t1 = parts[0];
-      let t2 = parts[1];
-      let text_or_empty = if parts.len() > 2 { parts[2] } else { "" };
-      if let (Ok(start), Ok(end)) = (
-        parse_timestamp(&fix_sbv_time(t1), Format::Sbv),
-        parse_timestamp(&fix_sbv_time(t2), Format::Sbv),
-      ) {
-        if !text_or_empty.trim().is_empty() {
-          // Format 1: text is inline
-          subtitles.push(Subtitle::new(start, end, text_or_empty.trim()));
-        } else if i + 1 < lines.len() && !lines[i + 1].trim().is_empty() {
-          // Format 2: timestamps on this line, text on next line
-          subtitles.push(Subtitle::new(start, end, lines[i + 1].trim()));
-          i += 1; // skip the text line
+    let Some((start, end, inline)) = record(line.trim()) else {
+      if let Some(review) = &mut review {
+        review(i + 1);
+        if native {
+          if let Some(cue) = subtitles.last_mut() {
+            cue.text.push('\n');
+            cue.text.push_str(line);
+          }
         }
-        i += 1;
+      }
+      continue;
+    };
+
+    native = inline.trim().is_empty();
+    let body = if native {
+      // In audited conversion a second timing record cannot be assumed
+      // to be dialogue. Leave it for the next iteration.
+      let Some((j, body)) = lines.next_if(|(_, next)| {
+        !next.trim().is_empty() && (review.is_none() || record(next.trim()).is_none())
+      }) else {
+        native = false;
+        if let Some(review) = &mut review {
+          review(i + 1);
+        }
         continue;
+      };
+      if let Some(review) = &mut review {
+        if body != body.trim() {
+          review(j + 1);
+        }
+      }
+      body.trim()
+    } else {
+      inline.trim()
+    };
+
+    if let Some(review) = &mut review {
+      let clocks = format!("{},{}", format_sbv_time(start), format_sbv_time(end));
+      let suffix = line.strip_prefix(&clocks);
+      if !(native && matches!(suffix, Some("" | ",")))
+        && suffix.and_then(|s| s.strip_prefix(',')) != Some(body)
+      {
+        review(i + 1);
       }
     }
-
-    i += 1;
+    subtitles.push(Subtitle::new(start, end, body));
   }
-
   Ok(SubtitleFile::Sbv(subtitles))
+}
+
+fn record(line: &str) -> Option<(u64, u64, &str)> {
+  let mut parts = line.splitn(3, ',');
+  let first = parts.next()?;
+  let second = parts.next()?;
+  let start = parse_timestamp(&fix_sbv_time(first), Format::Sbv).ok()?;
+  let end = parse_timestamp(&fix_sbv_time(second), Format::Sbv).ok()?;
+  Some((start, end, parts.next().unwrap_or_default()))
 }
 
 /// Fix SBV time format (allows single-digit hours: `mm:ss.mmm` → `00:mm:ss.mmm`).

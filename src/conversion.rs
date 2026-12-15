@@ -264,6 +264,7 @@ impl Report {
         self.entries.push(Entry {
           stage: match feature {
             "whitespace"
+            | "source_line"
             | "source_markup"
             | "document"
             | "header"
@@ -285,12 +286,14 @@ impl Report {
             | "transcript_metadata"
             | "word_grouping" => "projection",
             "script_info" | "layer" | "margins" | "effect" | "marked" => "projection",
+            #[cfg(feature = "srt")]
+            "position" if self.from == Format::Srt => "projection",
             "shift_clipping" | "inline_timestamp" => "edit",
             _ => "output",
           }
           .into(),
           unit: match feature {
-            "whitespace" | "source_markup" => "line",
+            "whitespace" | "source_markup" | "source_line" => "line",
             "style_block" | "note" | "region" => "block",
             "style_section" | "fonts" | "unknown_section" | "script_info" => "section",
             _ if index == 0 => "document",
@@ -328,7 +331,6 @@ pub enum ConversionError {
   feature = "microdvd",
   feature = "mpl2",
   feature = "spruce",
-  feature = "sbv",
   feature = "lrc"
 ))]
 // Compare the entire source with a reconstruction from cues only. Using
@@ -344,8 +346,6 @@ fn matches_plain_source(text: &str, file: &SubtitleFile, format: Format) -> bool
     Format::Spruce => crate::spruce::to_string(subs, None),
     #[cfg(feature = "lrc")]
     Format::Lrc => crate::lrc::to_string(subs),
-    #[cfg(feature = "sbv")]
-    Format::Sbv => crate::sbv::to_string(subs),
     #[allow(unreachable_patterns)]
     _ => return false,
   };
@@ -353,35 +353,6 @@ fn matches_plain_source(text: &str, file: &SubtitleFile, format: Format) -> bool
   #[cfg(feature = "spruce")]
   if format == Format::Spruce && lines.clone().next() != Some("$TapeOffset = FALSE") {
     return lines.eq(canonical.lines().skip(2));
-  }
-  #[cfg(feature = "sbv")]
-  if format == Format::Sbv {
-    let mut lines = lines;
-    for line in canonical.lines() {
-      let Some(source) = lines.next() else {
-        return false;
-      };
-      if line == source {
-        continue;
-      }
-      let Some((_, end)) = line.split_once(',') else {
-        return false;
-      };
-      let Some((_, payload)) = end.split_once(',') else {
-        return false;
-      };
-      if source != &line[..line.len() - payload.len() - 1] {
-        return false;
-      }
-      if let Some(next) = lines.next() {
-        if next != payload {
-          return false;
-        }
-      } else if payload.trim().is_empty() {
-        return false;
-      }
-    }
-    return lines.next().is_none();
   }
   lines.eq(canonical.lines().filter(|line| !line.is_empty()))
 }
@@ -461,8 +432,40 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
   let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
   #[cfg(feature = "srt")]
   if r.from == Format::Srt {
+    let mut in_body = false;
+    let mut cue = 0;
     for (i, line) in text.lines().enumerate() {
-      if line.trim() != line && !line.trim().is_empty() {
+      let trimmed = line.trim();
+      if trimmed.is_empty() {
+        in_body = false;
+        continue;
+      }
+      if !in_body {
+        if let Some((_, end)) = trimmed.split_once(" --> ") {
+          cue += 1;
+          in_body = true;
+          // The ordinary reader only models the clock part of the end field.
+          if let Some((_, suffix)) = end.split_once(char::is_whitespace) {
+            let mut coords = false;
+            let mut unknown = false;
+            for token in suffix.split_whitespace() {
+              match token.split_once(':') {
+                Some(("X1" | "X2" | "Y1" | "Y2", _)) => coords = true,
+                _ => unknown = true,
+              }
+            }
+            if coords {
+              r.record("position", "dropped", cue);
+            }
+            if unknown {
+              r.record("source_line", "unverified", i + 1);
+            }
+          }
+        } else if trimmed.parse::<usize>().is_err() {
+          r.record("source_line", "unverified", i + 1);
+        }
+      }
+      if trimmed != line {
         r.record("whitespace", "unverified", i + 1)
       }
       if line.contains(['<', '{']) {
@@ -479,14 +482,9 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
     feature = "microdvd",
     feature = "mpl2",
     feature = "spruce",
-    feature = "sbv",
     feature = "lrc"
   ))]
   if matches_plain_source(&text, _file, r.from) {
-    return Ok(());
-  }
-  #[cfg(feature = "sbv")]
-  if r.from == Format::Sbv {
     return Ok(());
   }
   #[cfg(feature = "subviewer")]
@@ -822,6 +820,19 @@ pub fn convert_with_report(
   };
   #[cfg(not(feature = "vtt"))]
   let document: Option<SubtitleFile> = None;
+  #[cfg(feature = "sbv")]
+  let document = if from == Format::Sbv
+    && !opts.from_words
+    && (to != from || opts.shift.unwrap_or_default() != 0)
+  {
+    let text = crate::encoding::decode_to_string(input).map_err(anyhow::Error::from)?;
+    Some(crate::sbv::parse_with_review(
+      &text,
+      Some(&mut |line| r.record("source_line", "unverified", line)),
+    )?)
+  } else {
+    document
+  };
   let projected = document.is_some();
   let mut file = if let Some(file) = document {
     file

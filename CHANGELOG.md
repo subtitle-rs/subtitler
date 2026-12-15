@@ -25,6 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Audited conversion reports SRT coordinates, unconsumed lines, and ambiguous SBV records. Best-effort keeps native SBV continuation lines and strict mode rejects them before writing.
 - Fixed SubViewer-only and SAMI + SRT builds. Audit SAMI class attributes with spaces around the equals sign. Removed the EBU STL position claim because the writer uses fixed placement.
 
 ## [2.14.0] - 2026-12-15
