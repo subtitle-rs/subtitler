@@ -21,7 +21,7 @@ fn main() {
     )
   }
   println!(
-    "\nPlain cues are checked by reading the emitted bytes. Conditional audits verify reconstructed plain lines (SBV, MicroDVD, MPL2, Spruce and LRC) or segment-only Whisper with millisecond timestamps. Additional source data can prevent verification. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.\n"
+    "\nPlain cues are checked by reading the emitted bytes. Conditional audits cover reconstructed plain lines (SBV, MicroDVD, MPL2, Spruce and LRC), segment-only Whisper at millisecond precision, ASS/SSA to same-format timing edits, and a conservative TTML-family XML subset. Unknown fields and unsupported syntax still fail closed. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.\n"
   );
   println!(
     "The matrix_reports test in tests/trusted.rs exercises all compiled pairs with one synthetic cue. It checks report serialization and selected losses. It does not establish full feature fidelity."

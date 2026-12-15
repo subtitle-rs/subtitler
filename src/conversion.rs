@@ -1,4 +1,6 @@
 //! Byte-preserving output and conservative conversion audits.
+#[cfg(any(feature = "ass", feature = "ttml"))]
+mod documents;
 use crate::{Format, SubtitleFile, SubtitleFormat, parse_bytes_as};
 use serde::{Deserialize, Serialize};
 
@@ -115,7 +117,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline", "imsc_text_subset"],
       timing: "milliseconds",
       document_features: &["style", "position", "profile", "language"],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "sbv")]
     Capability {
@@ -178,7 +180,7 @@ pub fn capabilities() -> Vec<Capability> {
       validation: &["timing", "guideline", "imsc_text_subset"],
       timing: "milliseconds",
       document_features: &["style", "position", "namespace"],
-      audit: "partial",
+      audit: "conditional",
     },
     #[cfg(feature = "itt")]
     Capability {
@@ -282,6 +284,7 @@ impl Report {
             | "segment_metadata"
             | "transcript_metadata"
             | "word_grouping" => "projection",
+            "script_info" | "layer" | "margins" | "effect" | "marked" => "projection",
             "shift_clipping" | "inline_timestamp" => "edit",
             _ => "output",
           }
@@ -289,7 +292,7 @@ impl Report {
           unit: match feature {
             "whitespace" | "source_markup" => "line",
             "style_block" | "note" | "region" => "block",
-            "style_section" | "fonts" | "unknown_section" => "section",
+            "style_section" | "fonts" | "unknown_section" | "script_info" => "section",
             _ if index == 0 => "document",
             _ => "cue",
           }
@@ -454,6 +457,15 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
     return Ok(());
   }
   r.record("document", "unverified", 0);
+  #[cfg(any(feature = "ass", feature = "ttml"))]
+  let result = match r.to {
+    #[cfg(feature = "srt")]
+    Format::Srt => "dropped",
+    #[cfg(feature = "vtt")]
+    Format::Vtt => "dropped",
+    #[allow(unreachable_patterns)]
+    _ => "unverified",
+  };
   #[cfg(feature = "ass")]
   if match r.from {
     Format::Ass => true,
@@ -463,22 +475,45 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
     _ => false,
   } {
     let doc = crate::ass::AssDocument::parse(&text);
+    let mut event_index = 0;
     for (i, section) in doc.sections.iter().enumerate() {
       let key = match section.name.to_ascii_lowercase().as_str() {
         "fonts" => "fonts",
-        "script info" => "metadata",
-        "v4 styles" | "v4+ styles" => "style_section",
-        "events" => continue,
+        "script info" => {
+          if section.lines.iter().any(|line| {
+            let lower = line.to_ascii_lowercase();
+            !(line.trim().is_empty()
+              || lower.starts_with("title: <untitled>")
+              || lower.starts_with("scripttype: v4.00+")
+              || lower.starts_with("playresx: 384")
+              || lower.starts_with("playresy: 288")
+              || lower.starts_with("wrapstyle: 0"))
+          }) {
+            "script_info"
+          } else {
+            continue;
+          }
+        }
+        "v4 styles" | "v4+ styles" => {
+          let default_only = section
+            .lines
+            .iter()
+            .filter_map(|line| line.trim().strip_prefix("Style:"))
+            .all(|line| line.trim().starts_with("Default,"));
+          if default_only && r.to == r.from {
+            continue;
+          }
+          "style_section"
+        }
+        "events" => {
+          documents::inspect_events(&section.lines, &mut event_index, r);
+          continue;
+        }
         _ => "unknown_section",
       };
-      let result = match r.to {
-        #[cfg(feature = "srt")]
-        Format::Srt => "dropped",
-        #[cfg(feature = "vtt")]
-        Format::Vtt => "dropped",
-        #[allow(unreachable_patterns)]
-        _ => "unverified",
-      };
+      if key == "fonts" && section.lines.iter().all(|line| line.trim().is_empty()) {
+        continue;
+      }
       r.record(key, result, i + 1)
     }
   }
@@ -495,13 +530,16 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
     let doc = crate::ttml::TtmlDocument::parse(&text)?;
     for (key, _) in doc.root_attributes {
       match key.as_str() {
-        "xml:lang" => r.record("language", "unverified", 0),
-        k if k.ends_with("profile") => r.record("profile", "unverified", 0),
+        "xml:lang" if r.from != r.to => r.record("language", result, 0),
+        k if k.ends_with("profile") && r.from != r.to => r.record("profile", result, 0),
         _ => (),
       }
     }
     if doc.header.is_some() {
-      r.record("metadata", "unverified", 0)
+      let header = doc.header.as_deref().unwrap_or_default();
+      if r.from != r.to || !header.starts_with("<styling") || header.contains("<metadata") {
+        r.record("metadata", result, 0)
+      }
     }
   }
   drop(text);
@@ -680,9 +718,7 @@ pub fn convert_with_report(
       report: r,
     });
   }
-  if !projected {
-    inspect_source(input, &file, &mut r)?;
-  }
+
   if file.subtitles().is_empty() {
     r.record("empty_input", "unverified", 0)
   }
@@ -692,13 +728,33 @@ pub fn convert_with_report(
         r.record("shift_clipping", "approximated", i + 1)
       }
     }
+  }
+  #[cfg(any(feature = "ass", feature = "ttml"))]
+  let preserved = if !opts.from_words && !file.subtitles().is_empty() {
+    documents::render(
+      input,
+      from,
+      to,
+      file.subtitles(),
+      opts.shift.unwrap_or_default(),
+    )
+  } else {
+    None
+  };
+  #[cfg(not(any(feature = "ass", feature = "ttml")))]
+  let preserved: Option<Vec<u8>> = None;
+  let retained = preserved.is_some();
+  if !projected && !retained {
+    inspect_source(input, &file, &mut r)?;
+  }
+  if let Some(delta) = opts.shift {
     shift_for_conversion(&mut file, delta);
   }
   #[cfg(feature = "ssa")]
-  if to == Format::Ssa {
+  if to == Format::Ssa && !retained {
     r.record("ssa_ass_dialect", "approximated", 0)
   }
-  let output = render_bytes(&file, to);
+  let output = preserved.unwrap_or_else(|| render_bytes(&file, to));
   if let Ok(decoded) = parse_bytes_as(&output, to) {
     let actual = decoded.subtitles();
     r.evidence.output_cues = Some(actual.len());
@@ -725,7 +781,7 @@ pub fn convert_with_report(
           i + 1,
         )
       }
-      if a.text.contains(['<', '{']) {
+      if !retained && a.text.contains(['<', '{']) {
         r.record("markup", "unverified", i + 1)
       }
       macro_rules! check {
@@ -749,6 +805,50 @@ pub fn convert_with_report(
       check!(settings);
       check!(style);
       check!(style_props);
+      if let Some(source) = &a.style_props {
+        let target = b.style_props.as_ref();
+        for (feature, original, actual) in [
+          (
+            "font_family",
+            source.font_family.as_ref(),
+            target.and_then(|s| s.font_family.as_ref()),
+          ),
+          (
+            "font_size",
+            source.font_size.as_ref(),
+            target.and_then(|s| s.font_size.as_ref()),
+          ),
+          (
+            "color",
+            source.color.as_ref(),
+            target.and_then(|s| s.color.as_ref()),
+          ),
+        ] {
+          if original.is_some() && original != actual {
+            r.record(
+              feature,
+              if actual.is_some() {
+                "approximated"
+              } else {
+                "dropped"
+              },
+              i + 1,
+            )
+          }
+        }
+        for (feature, lost) in [
+          ("bold", source.bold && !target.is_some_and(|s| s.bold)),
+          ("italic", source.italic && !target.is_some_and(|s| s.italic)),
+          (
+            "underline",
+            source.underline && !target.is_some_and(|s| s.underline),
+          ),
+        ] {
+          if lost {
+            r.record(feature, "dropped", i + 1)
+          }
+        }
+      }
       check!(position);
       check!(actor);
       if a.is_comment != b.is_comment {

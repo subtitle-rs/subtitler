@@ -301,7 +301,7 @@ fn style_from_fields(fields: &[String], payload: &str) -> Option<AssStyle> {
 }
 
 /// Parse an `H:MM:SS.cc` timestamp (also accepts `H:MM:SS,cc`).
-fn parse_ass_time_str(tc: &str) -> Option<u64> {
+pub(crate) fn parse_ass_time_str(tc: &str) -> Option<u64> {
   let mut parts = tc.trim().split(':');
   let h = parts.next()?;
   let m = parts.next()?;
@@ -1138,7 +1138,7 @@ pub fn ass_to_plaintext(text: &str) -> String {
     .to_string()
 }
 
-fn format_ass_timestamp(ms: u64) -> String {
+pub(crate) fn format_ass_timestamp(ms: u64) -> String {
   let total_seconds = ms / 1000;
   let centiseconds = (ms % 1000) / 10;
   let hours = total_seconds / 3600;

@@ -11,17 +11,17 @@ Ssa | centiseconds | style, metadata | ass_compatibility_writer | timing, guidel
 MicroDvd | frames |  | fps_header | timing, guideline | conditional
 Spruce | frames |  |  | timing, guideline | conditional
 SubViewer | centiseconds | header | header | timing, guideline | partial
-Ttml | milliseconds | style, position, profile, language | style, position | timing, guideline, imsc_text_subset | partial
+Ttml | milliseconds | style, position, profile, language | style, position | timing, guideline, imsc_text_subset | conditional
 Sbv | milliseconds |  |  | timing, guideline | conditional
 Lrc | centiseconds | multi_timestamp | karaoke | timing, guideline | conditional
 Sami | milliseconds | header | header | timing, guideline | partial
 Mpl2 | frames |  |  | timing, guideline | conditional
 Scc | frames |  | drop_frame | timing, guideline | partial
 EbuStl | frames |  | binary | timing, guideline | partial
-Dfxp | milliseconds | style, position, namespace | style, position, namespace | timing, guideline, imsc_text_subset | partial
+Dfxp | milliseconds | style, position, namespace | style, position, namespace | timing, guideline, imsc_text_subset | conditional
 Itt | milliseconds | style, position, profile | style, position, profile | timing, guideline, imsc_text_subset | partial
 Whisper | milliseconds | words | segments | timing, guideline | conditional
 
-Plain cues are checked by reading the emitted bytes. Conditional audits verify reconstructed plain lines (SBV, MicroDVD, MPL2, Spruce and LRC) or segment-only Whisper with millisecond timestamps. Additional source data can prevent verification. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.
+Plain cues are checked by reading the emitted bytes. Conditional audits cover reconstructed plain lines (SBV, MicroDVD, MPL2, Spruce and LRC), segment-only Whisper at millisecond precision, ASS/SSA to same-format timing edits, and a conservative TTML-family XML subset. Unknown fields and unsupported syntax still fail closed. Partial source audits always report unverified document data. Strict mode refuses those paths. Unedited same-format conversions preserve original bytes.
 
 The matrix_reports test in tests/trusted.rs exercises all compiled pairs with one synthetic cue. It checks report serialization and selected losses. It does not establish full feature fidelity.
