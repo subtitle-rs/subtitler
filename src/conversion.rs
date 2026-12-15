@@ -524,19 +524,22 @@ fn inspect_source(input: &[u8], _file: &SubtitleFile, r: &mut Report) -> anyhow:
       if original.header.is_some() {
         r.record("header", "unverified", 0)
       }
-      if text.contains("<i")
-        || text.contains("<b")
-        || text.contains("<font")
-        || text.contains("&nbsp;")
+      let paragraph_markup =
+        regex::Regex::new(r"(?is)<P\b[^>]*>(.*?)</P>").expect("static SAMI paragraph pattern");
+      let paragraphs: Vec<_> = paragraph_markup.captures_iter(&text).collect();
+      if paragraphs
+        .iter()
+        .any(|capture| capture[1].contains(['<', '&']))
       {
         r.record("markup", "unverified", 0)
       }
-      if data
-        .subtitles
+      if paragraphs
         .iter()
-        .any(|cue| cue.text.contains(['<', '&']))
+        .filter(|capture| !capture[1].trim().is_empty())
+        .count()
+        > data.subtitles.len()
       {
-        r.record("markup", "unverified", 0)
+        r.record("multiple_paragraphs", "unverified", 0)
       }
       return Ok(());
     }

@@ -78,11 +78,16 @@ fn subviewer_header_and_centiseconds_are_audited() {
 #[test]
 fn sami_multiple_classes_and_hearing_impaired_markup_are_flagged() {
   use subtitler::{Format, conversion::*};
-  let source=b"<SAMI><HEAD><STYLE>.ENCC { color: red; }\n.FRCC { color: blue; }</STYLE></HEAD><BODY><SYNC Start=1000><P Class=ENCC>Hello <i>world</i></P><P Class=FRCC>Salut</P></SYNC><SYNC Start=2000><P>Done</P></SYNC></BODY></SAMI>";
+  let source=b"<SAMI><HEAD><STYLE>.ENCC { color: red; }\n.FRCC { color: blue; }</STYLE></HEAD><BODY><SYNC Start=1000><P Class=ENCC>Hello <u>world</u><br>&amp;</P><P Class=FRCC>Salut</P><P Class=ENCC>Second track</P></SYNC><SYNC Start=2000><P>Done</P></SYNC></BODY></SAMI>";
   let report = convert_with_report(source, Format::Sami, Format::Srt, &Default::default())
     .unwrap()
     .report;
-  for feature in ["class_styles", "class_assignment", "markup"] {
+  for feature in [
+    "class_styles",
+    "class_assignment",
+    "markup",
+    "multiple_paragraphs",
+  ] {
     assert!(
       report.entries.iter().any(|e| e.feature == feature),
       "{feature}: {:?}",
