@@ -1,5 +1,30 @@
 # Migration Guide
 
+## 2.14 → 2.15 (in development)
+
+- The new `conversion` and `qc` modules are optional. Existing trait signatures
+  and the default validation JSON shape remain unchanged.
+- CLI conversion now writes EBU STL as bytes. Use `conversion::render_bytes`
+  in Rust for binary output. The legacy string API cannot represent arbitrary
+  bytes. CLI conversion shifts now update grouped LRC timestamps.
+- Any of `--report`, `--json` or `--strict` enables the audited path. Unedited
+  same-format conversions return the original bytes after parsing. Custom
+  `--fps` is unsupported in this path. SSA generation uses the ASS writer,
+  which counts as an approximation.
+- Report schema 1 lists exceptions by feature, stage and result. Counts use
+  the indicated unit. Examples are one-based source positions, capped at
+  three per entry. Document-wide findings have no position. The complete
+  flag describes audit coverage. Check entries for actual losses even when
+  complete is true. Unknown source information produces `unverified`.
+  Strict rejection returns `ConversionError::Rejected(report)`. Input errors
+  are separate. Successful strict conversion covers the inspected model,
+  without a guarantee of identical rendering across players.
+- QC schema 1 includes effective rules and sorted findings. Explicit limits
+  override presets. Maximum gap defaults to 5000 ms without a preset and is
+  otherwise opt-in. Shot checks default to 25 fps and two guard frames on
+  each side. Supply the project rate for EDL input. Empty cut lists fail.
+  The original subtitle file remains unchanged.
+
 ## 2.13 → 2.14
 
 ### Breaking

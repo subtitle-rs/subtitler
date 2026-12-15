@@ -16,6 +16,35 @@
 - Async I/O powered by `tokio`
 - Serialize/Deserialize via `serde`
 
+## Audited conversion and QC (unreleased)
+
+```sh
+subtitler capabilities --format vtt --json
+subtitler convert input.vtt output.srt --report
+subtitler convert input.ass output.srt --strict --json
+subtitler validate input.srt --qc --guideline netflix --min-gap 100 --json
+subtitler validate input.srt --qc --shot-changes cuts.edl --shot-fps 25 --json
+```
+
+Use `--report` for a human summary on stderr. With `--json`, choose a file
+destination so stdout can carry the report. Strict mode refuses dropped,
+approximated or unverified features before opening the destination. It also
+rejects partial source audits. See the [capability matrix](docs/CAPABILITIES.md)
+for coverage and the [migration notes](MIGRATION.md) for limitations.
+
+```rust
+use subtitler::{Format, conversion::{ConvertOptions, convert_with_report}};
+
+let source = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n";
+let options = ConvertOptions { strict: true, ..Default::default() };
+let result = convert_with_report(source, Format::Vtt, Format::Srt, &options).unwrap();
+assert!(result.report.entries.is_empty());
+```
+
+For read-only checks use `qc::evaluate(&file, &rules)`. QC findings use
+zero-based cue indices and include structured measurements. CLI validation
+returns a nonzero status for findings, including in JSON mode.
+
 ## Try it online
 
 [**Subtitle Workbench**](https://subtitle-rs.github.io/subtitle-format-conversion/) — a fully client-side subtitle tool built on this crate compiled to WebAssembly: format conversion with auto-detection, quality checks, text normalization, and file info. Everything runs in your browser — no backend, no uploads, files never leave your device.
