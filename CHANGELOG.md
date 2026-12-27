@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Auto-detect native two-line SBV files (timestamps on one line, cue text on the next) in `detect_format`, `parse -`, and `detect`, matching the existing parser support.
+
 ## [2.15.0] - 2026-12-15
 
 ### Added

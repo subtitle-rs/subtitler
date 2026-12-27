@@ -561,6 +561,19 @@ fn test_detect_format_ass() {
   );
 }
 
+#[cfg(feature = "sbv")]
+#[test]
+fn test_detect_format_sbv_native_two_line() {
+  let data = b"0:00:01.000,0:00:02.500\nA short synthetic caption\n\n0:00:03.000,0:00:04.000\nAnother caption\n";
+  assert_eq!(
+    subtitler::detect_format(data),
+    Some(subtitler::model::Format::Sbv)
+  );
+  let file = subtitler::parse_bytes(data).unwrap();
+  assert_eq!(file.subtitles().len(), 2);
+  assert_eq!(file.subtitles()[0].text, "A short synthetic caption");
+}
+
 #[test]
 fn test_detect_format_unknown() {
   assert_eq!(subtitler::detect_format(b"not a subtitle"), None);

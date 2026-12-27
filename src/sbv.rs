@@ -120,27 +120,27 @@ pub async fn parse_url(url: &str) -> AnyResult<SubtitleFile> {
 }
 
 /// Detect if data looks like SBV (YouTube subtitle format).
-/// SBV lines have the pattern: `H:MM:SS.mmm,H:MM:SS.mmm,text`
+///
+/// Supports both the inline form (`H:MM:SS.mmm,H:MM:SS.mmm,text`) and the
+/// native two-line form (`H:MM:SS.mmm,H:MM:SS.mmm` followed by the text line).
 pub fn detect_format(data: &[u8]) -> Option<crate::model::Format> {
   let text = crate::encoding::try_decode_for_detection(data)?;
-  let has_sbv = text.lines().any(|l| {
-    let t = l.trim();
+  let mut lines = text.lines().peekable();
+  while let Some(line) = lines.next() {
+    let t = line.trim();
     if t.is_empty() || !t.starts_with(|c: char| c.is_ascii_digit()) {
-      return false;
+      continue;
     }
-    // Must have at least 2 commas (time1,time2,text)
-    let parts: Vec<&str> = t.splitn(3, ',').collect();
-    if parts.len() < 3 {
-      return false;
+    let Some((_, _, inline)) = record(t) else {
+      continue;
+    };
+    if !inline.trim().is_empty() {
+      return Some(crate::model::Format::Sbv);
     }
-    // Both time fields must contain ':' and '.' (SBV time format)
-    parts[0].contains(':')
-      && parts[0].contains('.')
-      && parts[1].contains(':')
-      && parts[1].contains('.')
-  });
-  if has_sbv {
-    return Some(crate::model::Format::Sbv);
+    // Native two-line form: the next line carries the cue text.
+    if lines.peek().is_some_and(|next| !next.trim().is_empty()) {
+      return Some(crate::model::Format::Sbv);
+    }
   }
   None
 }
@@ -286,6 +286,18 @@ mod tests {
   fn test_detect() {
     assert!(detect_format(b"0:00:01.000,0:00:03.500,test").is_some());
     assert!(detect_format(b"WEBVTT").is_none());
+  }
+
+  #[test]
+  fn test_detect_native_two_line_format() {
+    let content = "0:00:01.000,0:00:02.500\nA short synthetic caption\n\n0:00:03.000,0:00:04.000\nAnother caption\n";
+    assert_eq!(detect_format(content.as_bytes()), Some(Format::Sbv));
+  }
+
+  #[test]
+  fn test_detect_two_line_requires_body() {
+    assert!(detect_format(b"0:00:01.000,0:00:02.500\n").is_none());
+    assert!(detect_format(b"0:00:01.000,0:00:02.500\n\nCaption\n").is_none());
   }
 
   #[test]
