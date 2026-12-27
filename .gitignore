@@ -4,3 +4,4 @@ test.vtt
 test_demo_files/fuzz/artifacts
 fuzz/coverage
 fuzz/Cargo.lock
+.DS_Store
