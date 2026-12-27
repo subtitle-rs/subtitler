@@ -1,7 +1,7 @@
 # Subtitler Code Wiki
 
-> 版本: v2.15.0 · Rust Edition 2024 · MSRV 1.86
-> 17 字幕格式 · 597 tests · 可信转换与只读 QC · IMSC 1.1 校验 · VTT/ASS/TTML document layers · 选定 WPT conformance · 锚点自动对轴 · 卡拉OK · WASM-tested · fuzz targets · Pipeline DSL · API-unified · CI-hardened · Guideline QC 预设 · Shot-change 规则 · 嵌入字体/样式/位置发射
+> 版本: v2.15.1 · Rust Edition 2024 · MSRV 1.86
+> 17 字幕格式 · 600 tests · 可信转换与只读 QC · IMSC 1.1 校验 · VTT/ASS/TTML document layers · 选定 WPT conformance · 锚点自动对轴 · 卡拉OK · WASM-tested · fuzz targets · Pipeline DSL · API-unified · CI-hardened · Guideline QC 预设 · Shot-change 规则 · 嵌入字体/样式/位置发射
 
 ---
 
@@ -973,12 +973,12 @@ console.log(result.subtitle_count, result.format, result.output);
 
 ## 14. 测试体系
 
-### 14.1 测试分布（v2.15.0 快照）
+### 14.1 测试分布（v2.15.1 快照）
 
-- **单元测试**: 各 `src/*.rs` 的 `#[cfg(test)] mod tests`（共 366 个）。
-- **集成测试**: [tests/](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests) 目录（共 231 个，含 v2.14 conformance fixture）
+- **单元测试**: 各 `src/*.rs` 的 `#[cfg(test)] mod tests`（共 368 个）。
+- **集成测试**: [tests/](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests) 目录（共 232 个，含 v2.14 conformance fixture）
   - 可信转换和 QC 新增 46 项，分布在 trusted、conversion_evidence、document_conversion、broadcast_conversion、qc_report。
-  - [integration.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/integration.rs) — 端到端流程（73 tests）
+  - [integration.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/integration.rs) — 端到端流程（74 tests）
   - [cross_format_matrix.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/cross_format_matrix.rs) — 跨格式矩阵（23 tests）
   - [pipeline_integration.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/pipeline_integration.rs) — Pipeline + Builder（16 tests，v2.0+）
   - [streaming_tests.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/streaming_tests.rs) — 流式解析（16 tests）
@@ -990,7 +990,7 @@ console.log(result.subtitle_count, result.format, result.output);
   - [proptest.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/proptest.rs) — 属性测试（6 tests）
   - [ssa_round_trip.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/ssa_round_trip.rs) — SSA v4.00 golden（4 tests，v2.11+）
   - [cli_binary_format.rs](file:///Users/mankong/volumes/code/subtitle-rs/subtitler/tests/cli_binary_format.rs) — CLI 二进制处理（2 tests）
-- **总测试数**: **597**（v2.2 时 293 → v2.9 时 488 → v2.10 时 492 → v2.11 时 501 → v2.12 时 519 → v2.13 时 528 → v2.14 时 551 → v2.15 时 597；integration.rs 运行时更多，含参数化）。
+- **总测试数**: **600**（v2.2 时 293 → v2.9 时 488 → v2.10 时 492 → v2.11 时 501 → v2.12 时 519 → v2.13 时 528 → v2.14 时 551 → v2.15 时 597 → v2.15.1 时 600；integration.rs 运行时更多，含参数化）。
 
 ### 14.2 运行
 
@@ -1084,7 +1084,8 @@ gap analysis: [docs/subtitler-vs-editingtools-gap-analysis.md](file:///Users/man
 | **2.8.0** | ✅ 已发布 | Shot-change 规则：shotlist EDL 解析 + apply_shot_changes 守卫帧 trim + PipelineOp/CLI。9 新测试，总 417 |
 | **2.9.0** | ✅ 已发布 | 社区 PR 收编（localcc，#2/#3/#4 → PR #5/#6/#7）：ASS `[Fonts]` 嵌入字体（uuencode 与 Aegisub/libass 逐字节对拍验证）+ StyleProps/TTML `<styling>` + CuePosition/`\pos`/`\an`/TTML layout + VTT 实体转义 + `[Fonts]` 白名单解析 + write_stream 管线一致性 + region id 防碰撞。71 新测试，总 488 |
 | **2.14.0** | ✅ 已发布 | 规范深度与证据：VTT document/cue tree、ASS/TTML 文档保真、iTT/DFXP namespace、IMSC 校验扩充、WPT 选定 fixture + conformance CI。总 551 测试 |
-| **2.15.0** | ✅ | 可信转换与 QC。17 格式能力表、转换损失报告、strict 拒写、只读 QC 与六组对轴基准。总 597 测试 |
+| **2.15.0** | ✅ 已发布 | 可信转换与 QC。17 格式能力表、转换损失报告、strict 拒写、只读 QC 与六组对轴基准。总 597 测试 |
+| **2.15.1** | ✅ 已发布 | hotfix：自动检测 YouTube 原生两行 SBV（时间戳行 + 文本行）。3 新测试，总 600 测试 |
 
 **下一程：v2.16 广播文本与 profile → v3.0 平台与分发；zero-copy 后移 v3.1。见 `docs/superpowers/specs/2026-12-15-post-2.13-roadmap-design.md`。v2.14 计划见 `docs/superpowers/plans/2026-12-15-v2.14-depth-and-trust.md`。2026-10-31 spec 仅保留 2.11–2.13 历史。**
 
